@@ -6,6 +6,7 @@ import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '.
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import toast from 'react-hot-toast'
 
 const MIN_PASSWORD_LENGTH = 8
 
@@ -108,7 +109,7 @@ export default function UserManagement() {
       .then(() => loadUsers())
       .catch((err) => {
         console.error(err)
-        alert('Failed to delete user')
+        toast.error('Failed to delete user')
       })
   }
 

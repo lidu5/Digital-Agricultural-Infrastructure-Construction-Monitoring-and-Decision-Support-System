@@ -11,7 +11,7 @@ import {
 import api from '../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/Table'
-
+import toast from 'react-hot-toast'
 const selectCls = 'border border-slate-300 rounded-md px-2.5 py-1.5 text-sm bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 const STATUS_META = {
@@ -341,7 +341,7 @@ export default function NationalDashboard() {
       }))
     } catch (err) {
       console.error(err)
-      alert('Failed to update priority')
+      toast.error('Failed to update priority')
     } finally {
       setSavingPriority(null)
     }

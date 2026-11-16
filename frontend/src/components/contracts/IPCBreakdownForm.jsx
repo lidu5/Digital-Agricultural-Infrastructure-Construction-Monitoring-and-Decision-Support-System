@@ -3,6 +3,7 @@ import { X, Info, AlertTriangle } from 'lucide-react'
 import api from '../../api'
 import Button from '../ui/Button'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
+import toast from 'react-hot-toast'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
@@ -89,7 +90,7 @@ export default function IPCBreakdownForm({ contractId, ipc, onClose, onSuccess }
       onSuccess()
       onClose()
     } catch (err) {
-      alert(
+      toast.error(
         'Failed to save BOQ breakdown:\n' +
           JSON.stringify(err.response?.data || err.message, null, 2)
       )

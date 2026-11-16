@@ -5,6 +5,7 @@ import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
+import toast from 'react-hot-toast'
 
 const LOOKUP_TABLES = [
   { key: 'project-types', label: 'Project Types', endpoint: '/geography/project-types/' },
@@ -60,7 +61,7 @@ export default function LookupTableManager() {
       })
       .catch((err) => {
         console.error(err)
-        alert('Failed to save item: ' + (err.response?.data?.detail || 'Unknown error'))
+        toast.error('Failed to save item: ' + (err.response?.data?.detail || 'Unknown error'))
       })
   }
 
@@ -71,7 +72,7 @@ export default function LookupTableManager() {
       .then(() => loadItems())
       .catch((err) => {
         console.error(err)
-        alert('Failed to delete item. It may be in use by existing records.')
+        toast.error('Failed to delete item. It may be in use by existing records.')
       })
   }
 

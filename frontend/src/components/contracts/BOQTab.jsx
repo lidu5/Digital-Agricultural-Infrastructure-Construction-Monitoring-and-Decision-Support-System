@@ -5,6 +5,7 @@ import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table'
+import toast from 'react-hot-toast'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-US', {
@@ -49,7 +50,7 @@ function SectionForm({ contractId, sections, editingSection, onClose, onSuccess 
       onSuccess()
       onClose()
     } catch (err) {
-      alert('Failed to save section:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to save section:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     } finally {
       setSaving(false)
     }
@@ -123,6 +124,31 @@ function ItemForm({ contractId, sections, editingItem, onClose, onSuccess }) {
     weight_pct: editingItem?.weight_pct || '',
   })
   const [saving, setSaving] = useState(false)
+  const [contractAmount, setContractAmount] = useState(null)
+
+  // Get the contract amount (used for the weight calculation)
+  useEffect(() => {
+    api.get(`/contracts/contracts/${contractId}/`)
+      .then((res) => setContractAmount(parseFloat(res.data.contract_amount) || null))
+      .catch(() => {})
+  }, [contractId])
+
+  // Total price = quantity x unit rate ; weight = total price / contract amount x 100
+  useEffect(() => {
+    const qty = parseFloat(form.quantity)
+    const rate = parseFloat(form.unit_rate_etb)
+    if (isNaN(qty) || isNaN(rate)) {
+      setForm((f) => ({ ...f, total_price_etb: '', weight_pct: '' }))
+      return
+    }
+    const total = qty * rate
+    const weight = contractAmount ? (total / contractAmount) * 100 : ''
+    setForm((f) => ({
+      ...f,
+      total_price_etb: total.toFixed(2),
+      weight_pct: weight === '' ? '' : weight.toFixed(4),
+    }))
+  }, [form.quantity, form.unit_rate_etb, contractAmount])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -136,7 +162,7 @@ function ItemForm({ contractId, sections, editingItem, onClose, onSuccess }) {
       onSuccess()
       onClose()
     } catch (err) {
-      alert('Failed to save BOQ item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to save BOQ item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     } finally {
       setSaving(false)
     }
@@ -211,24 +237,22 @@ function ItemForm({ contractId, sections, editingItem, onClose, onSuccess }) {
                 />
               </div>
               <Input
-                label="Total Price (ETB)"
+                label="Total Price (ETB) — auto (Qty × Rate)"
                 type="number"
                 step="0.01"
-                min="0"
                 value={form.total_price_etb}
-                onChange={(e) => setForm({ ...form, total_price_etb: e.target.value })}
-                placeholder="Enter freely; can differ from Qty × Rate"
-                required
+                readOnly
+                className="bg-slate-50 text-slate-500"
+                placeholder="Calculated automatically"
               />
               <Input
-                label="Weight % (contract-global, all items must sum to 100)"
+                label="Weight % — auto (Total Price ÷ Contract Amount × 100)"
                 type="number"
                 step="0.0001"
-                min="0.0001"
-                max="100"
                 value={form.weight_pct}
-                onChange={(e) => setForm({ ...form, weight_pct: e.target.value })}
-                required
+                readOnly
+                className="bg-slate-50 text-slate-500"
+                placeholder="Calculated automatically"
               />
               <div className="flex gap-3 pt-2">
                 <Button type="submit" disabled={saving} className="flex-1">
@@ -404,7 +428,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
       await api.delete(`/contracts/boq-sections/${id}/`)
       load()
     } catch (err) {
-      alert('Failed to delete section:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to delete section:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     }
   }
 
@@ -414,7 +438,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
       await api.delete(`/contracts/boq-items/${id}/`)
       load()
     } catch (err) {
-      alert('Failed to delete item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to delete item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     }
   }
 

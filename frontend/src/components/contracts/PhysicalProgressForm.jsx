@@ -4,6 +4,7 @@ import api from '../../api'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
+import toast from 'react-hot-toast'
 
 export default function PhysicalProgressForm({ contractId, preselectedItemId, editingRecord, onClose, onSuccess }) {
   const [items, setItems] = useState([])
@@ -53,7 +54,7 @@ export default function PhysicalProgressForm({ contractId, preselectedItemId, ed
       onSuccess()
       onClose()
     } catch (err) {
-      alert('Failed to save physical progress:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to save physical progress:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     } finally {
       setSaving(false)
     }

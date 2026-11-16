@@ -5,6 +5,7 @@ import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
+import toast from 'react-hot-toast'
 
 const EMPTY_FORM = {
   code: '',
@@ -80,7 +81,7 @@ export default function ProgramManagement() {
         const detail = err.response?.data
           ? JSON.stringify(err.response.data)
           : 'Unknown error'
-        alert('Failed to save program:\n' + detail)
+        toast.error('Failed to save program:\n' + detail)
       })
       .finally(() => setSaving(false))
   }
@@ -91,7 +92,7 @@ export default function ProgramManagement() {
       .then(() => loadPrograms())
       .catch((err) => {
         console.error(err)
-        alert('Failed to delete: ' + (err.response?.data?.detail || 'Unknown error'))
+        toast.error('Failed to delete: ' + (err.response?.data?.detail || 'Unknown error'))
       })
   }
 

@@ -1,6 +1,9 @@
+import math
+
 from rest_framework import serializers
 from django.contrib.gis.geos import Point
 from .models import Program, Project, ProjectMilestone, MilestoneType
+from .ethiopia_boundary import is_in_ethiopia
 
 
 class ProgramSerializer(serializers.ModelSerializer):
@@ -59,7 +62,31 @@ class ProjectSerializer(serializers.ModelSerializer):
                         f'({total}).'
                     )
                 })
+
+        # Latitude and longitude must be given together (or both left empty)
+        if 'latitude' in attrs or 'longitude' in attrs:
+            lat, lon = attrs.get('latitude'), attrs.get('longitude')
+            if (lat is None) != (lon is None):
+                missing = 'latitude' if lat is None else 'longitude'
+                raise serializers.ValidationError({
+                    missing: 'Latitude and longitude must be provided together.'
+                })
+            # The point must be inside Ethiopia's borders
+            if lat is not None and lon is not None and not is_in_ethiopia(lat, lon):
+                message = 'These coordinates are outside Ethiopia. Please check the latitude and longitude.'
+                raise serializers.ValidationError({'latitude': message, 'longitude': message})
         return attrs
+
+    def _check_coord(self, value, label):
+        if value is not None and not math.isfinite(value):
+            raise serializers.ValidationError(f'{label} must be a valid number.')
+        return value
+
+    def validate_latitude(self, value):
+        return self._check_coord(value, 'Latitude')
+
+    def validate_longitude(self, value):
+        return self._check_coord(value, 'Longitude')
 
     def create(self, validated_data):
         lat = validated_data.pop('latitude', None)

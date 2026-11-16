@@ -4,6 +4,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import toast from 'react-hot-toast'
 
 const MAX_FILE_MB = 10
 
@@ -40,7 +41,7 @@ export default function ClaimForm({ contractId, onClose, onSuccess, editingClaim
     // Check file sizes before uploading
     for (const file of [requestLetter, approvalLetter]) {
       if (file && file.size > MAX_FILE_MB * 1024 * 1024) {
-        alert(`"${file.name}" is too large. Maximum size is ${MAX_FILE_MB} MB.`)
+        toast.error(`"${file.name}" is too large. Maximum size is ${MAX_FILE_MB} MB.`)
         return
       }
     }
@@ -76,7 +77,7 @@ export default function ClaimForm({ contractId, onClose, onSuccess, editingClaim
       const errorMsg = err.response?.data
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save claim:\n' + errorMsg)
+      toast.error('Failed to save claim:\n' + errorMsg)
     } finally {
       setLoading(false)
     }

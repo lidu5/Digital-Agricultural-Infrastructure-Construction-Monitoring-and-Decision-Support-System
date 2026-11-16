@@ -4,6 +4,7 @@ import api from '../../api'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
+import toast from 'react-hot-toast'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0)
@@ -60,7 +61,7 @@ export default function FinancialProgressForm({ contractId, ipcs, preselectedIte
       onSuccess()
       onClose()
     } catch (err) {
-      alert('Failed to save IPC line item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
+      toast.error('Failed to save IPC line item:\n' + JSON.stringify(err.response?.data || err.message, null, 2))
     } finally {
       setSaving(false)
     }

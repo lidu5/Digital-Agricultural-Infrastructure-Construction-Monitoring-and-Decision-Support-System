@@ -4,6 +4,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
+import toast from 'react-hot-toast'
 
 const MAX_FILE_MB = 10
 
@@ -38,7 +39,7 @@ export default function VariationOrderForm({ contractId, onClose, onSuccess, edi
 
     // Check file size before uploading
     if (letter && letter.size > MAX_FILE_MB * 1024 * 1024) {
-      alert(`"${letter.name}" is too large. Maximum size is ${MAX_FILE_MB} MB.`)
+      toast.error(`"${letter.name}" is too large. Maximum size is ${MAX_FILE_MB} MB.`)
       return
     }
 
@@ -66,7 +67,7 @@ export default function VariationOrderForm({ contractId, onClose, onSuccess, edi
       const errorMsg = err.response?.data
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save variation order:\n' + errorMsg)
+      toast.error('Failed to save variation order:\n' + errorMsg)
     } finally {
       setLoading(false)
     }

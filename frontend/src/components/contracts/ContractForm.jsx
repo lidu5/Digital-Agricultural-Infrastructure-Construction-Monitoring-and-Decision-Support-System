@@ -5,6 +5,7 @@ import api from '../../api'
 import Card, { CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import toast from 'react-hot-toast'
 
 export default function ContractForm({ project, onClose, onSuccess, editingContract = null }) {
   const { user } = useAuth()
@@ -79,7 +80,7 @@ export default function ContractForm({ project, onClose, onSuccess, editingContr
     const next = { ...formData, [name]: value }
     if (name === 'commencement_date' || name === 'contract_duration_months') {
       const auto = computeCompletionDate(next.commencement_date, next.contract_duration_months)
-      if (auto) next.original_completion_date = auto
+      next.original_completion_date = auto
     }
     setFormData(next)
     setErrors((prev) => ({ ...prev, [name]: undefined, original_completion_date: undefined }))
@@ -358,11 +359,21 @@ export default function ContractForm({ project, onClose, onSuccess, editingContr
                     error={errors.commencement_date}
                   />
                   <Input
+                    label="Contract Duration (months)"
+                    type="number"
+                    min="1"
+                    value={formData.contract_duration_months}
+                    onChange={(e) => handleTimelineChange('contract_duration_months', e.target.value)}
+                    error={errors.contract_duration_months}
+                    placeholder="e.g., 12"
+                  />
+                  <Input
                     label="Original Completion Date"
                     type="date"
                     value={formData.original_completion_date}
-                    onChange={(e) => setField('original_completion_date', e.target.value)}
                     error={errors.original_completion_date}
+                    readOnly
+                    className="bg-slate-50 text-slate-500"
                   />
                   {editingContract && (
                     <div className="w-full">
@@ -379,15 +390,6 @@ export default function ContractForm({ project, onClose, onSuccess, editingContr
                       </p>
                     </div>
                   )}
-                  <Input
-                    label="Contract Duration (months)"
-                    type="number"
-                    min="1"
-                    value={formData.contract_duration_months}
-                    onChange={(e) => handleTimelineChange('contract_duration_months', e.target.value)}
-                    error={errors.contract_duration_months}
-                    placeholder="e.g., 12"
-                  />
                   {!editingContract && (
                     <p className="md:col-span-2 text-xs text-slate-500 -mt-2">
                       Tip: enter the commencement date and duration and the completion date is filled in for you.

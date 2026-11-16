@@ -4,7 +4,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
-
+import toast from 'react-hot-toast'
 export default function GeographicManager() {
   const [regions, setRegions] = useState([])
   const [zones, setZones] = useState([])
@@ -74,7 +74,7 @@ export default function GeographicManager() {
       })
       .catch((err) => {
         console.error(err)
-        alert('Failed to save: ' + (err.response?.data?.detail || 'Unknown error'))
+        toast.error('Failed to save: ' + (err.response?.data?.detail || 'Unknown error'))
       })
   }
 
@@ -92,7 +92,7 @@ export default function GeographicManager() {
       .then(() => loadAll())
       .catch((err) => {
         console.error(err)
-        alert('Failed to delete. It may contain child items or be in use.')
+        toast.error('Failed to delete. It may contain child items or be in use.')
       })
   }
 

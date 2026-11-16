@@ -5,10 +5,30 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import { isInEthiopia } from '../../utils/ethiopiaBoundary'
+import toast from 'react-hot-toast'
+// Returns an error message, or null if the coordinates are valid
+const validateCoordinates = ({ latitude, longitude }) => {
+  const hasLat = latitude !== '' && latitude != null
+  const hasLon = longitude !== '' && longitude != null
+  if (!hasLat && !hasLon) return null // both empty is allowed
+  if (hasLat !== hasLon) return 'Enter both latitude and longitude, or leave both empty.'
+
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return 'Latitude and longitude must be valid numbers.'
+  }
+  if (!isInEthiopia(lat, lon)) {
+    return 'These coordinates are outside Ethiopia. Please check the latitude and longitude.'
+  }
+  return null
+}
 
 export default function ProjectForm({ onClose, onSuccess, editingProject = null }) {
   const { user, isAdmin, isRegionalManager, userRegion } = useAuth()
   const [loading, setLoading] = useState(false)
+  const [showCoordError, setShowCoordError] = useState(false)
   const [showCropMenu, setShowCropMenu] = useState(false)
   const [lookupData, setLookupData] = useState({
     regions: [],
@@ -125,6 +145,8 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
     }
   }
 
+  const coordError = validateCoordinates(formData)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
 
@@ -136,10 +158,18 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
       Number(target_beneficiaries_thh) !==
         Number(target_beneficiaries_male) + Number(target_beneficiaries_female)
     ) {
-      alert(
+      toast.error(
         'Target Beneficiaries (Households) must equal ' +
         'Male Beneficiaries + Female Beneficiaries.'
       )
+      return
+    }
+
+    if (coordError) {
+      setShowCoordError(true)
+      setTimeout(() => {
+        document.getElementById('coord-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 0)
       return
     }
 
@@ -174,7 +204,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
       const errorMsg = err.response?.data 
         ? JSON.stringify(err.response.data, null, 2)
         : err.response?.data?.detail || 'Unknown error'
-      alert('Failed to save project:\n' + errorMsg)
+      toast.error('Failed to save project:\n' + errorMsg)
     } finally {
       setLoading(false)
     }
@@ -296,6 +326,14 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   placeholder="e.g., 40.4897"
                 />
               </div>
+              {showCoordError && coordError && (
+                <p
+                  id="coord-error"
+                  className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {coordError}
+                </p>
+              )}
             </div>
 
             {/* Project Classification */}

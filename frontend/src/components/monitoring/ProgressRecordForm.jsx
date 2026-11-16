@@ -5,7 +5,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
-
+import toast from 'react-hot-toast'
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / MS_PER_DAY)
@@ -131,7 +131,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
       if (err.response?.data?.non_field_errors) {
         const errors = err.response.data.non_field_errors
         if (errors.some(e => e.includes('unique'))) {
-          alert('A progress record already exists for this project on this date.\n\nPlease choose a different date or edit the existing record.')
+          toast.error('A progress record already exists for this project on this date.\n\nPlease choose a different date or edit the existing record.')
           return
         }
       }
@@ -139,7 +139,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
       const errorMsg = err.response?.data 
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save progress record:\n' + errorMsg)
+      toast.error('Failed to save progress record:\n' + errorMsg)
     } finally {
       setLoading(false)
     }
