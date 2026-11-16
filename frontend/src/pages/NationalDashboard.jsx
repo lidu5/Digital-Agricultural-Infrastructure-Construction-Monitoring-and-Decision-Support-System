@@ -232,9 +232,11 @@ function AtRiskItem({ p, rank }) {
         </Link>
         <div className="text-xs text-slate-500">{p.region_name}</div>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium mt-1">
-          <span className="text-red-600">Gap {p.gap_pct}%</span>
+          <span className="text-red-600">Gap {p.gap_pct === null || p.gap_pct === undefined ? '—' : `${p.gap_pct}%`}</span>
           <span className="text-amber-600">Stale {p.days_stale === null ? 'never' : `${p.days_stale}d`}</span>
-          <span className="text-slate-400">Risk {p.risk_score}</span>
+          {(p.risk_reasons || []).filter((r) => !r.startsWith('Gap')).map((r) => (
+            <span key={r} className="text-red-700 font-semibold">{r}</span>
+          ))}
           {p.technical_support_required && <span className="text-orange-600 flex items-center gap-0.5"><Wrench size={11} /> support</span>}
         </div>
       </div>

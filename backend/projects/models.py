@@ -12,7 +12,12 @@ import uuid
 from decimal import Decimal
 from django.contrib.gis.db import models as gis_models
 from django.db import models
+from django.utils import timezone
 
+from .geo import (
+    INPUT_MODE_CHOICES, DATUM_CHOICES, POSITION_METHOD_CHOICES,
+    HEMISPHERE_CHOICES, DATUM_WGS84,
+)
 from geography.models import (
     Region, Zone, Woreda, Kebele,
     ProjectType, WaterSource, IrrigationTechnology, IrrigationSystem,
@@ -63,7 +68,25 @@ class Project(models.Model):
     woreda = models.ForeignKey(Woreda, on_delete=models.PROTECT, related_name='projects')
     kebele = models.ForeignKey(Kebele, on_delete=models.SET_NULL, null=True, blank=True, related_name='projects')
 
+    # Canonical location — always WGS84 (EPSG:4326).
     gps_location = gis_models.PointField(geography=True, null=True, blank=True)
+
+    # Original location input, kept for audit. UTM values are converted
+    # to gps_location on save; decimal/map input leaves the UTM fields
+    # null unless the client sends the auto-detected values too.
+    input_mode = models.CharField(max_length=10, choices=INPUT_MODE_CHOICES, blank=True)
+    utm_zone = models.PositiveSmallIntegerField(null=True, blank=True)
+    utm_hemisphere = models.CharField(max_length=1, choices=HEMISPHERE_CHOICES, blank=True)
+    utm_easting = models.FloatField(null=True, blank=True)
+    utm_northing = models.FloatField(null=True, blank=True)
+    datum = models.CharField(max_length=10, choices=DATUM_CHOICES, default=DATUM_WGS84, blank=True)
+    source_epsg = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text='EPSG of the CRS the coordinates were entered in',
+    )
+    elevation = models.FloatField(null=True, blank=True, help_text='metres')
+    position_method = models.CharField(max_length=15, choices=POSITION_METHOD_CHOICES, blank=True)
+
     basin = models.CharField(max_length=100, blank=True)
     sub_basin = models.CharField(max_length=100, blank=True)
 
@@ -110,7 +133,7 @@ class Project(models.Model):
     def __str__(self):
         return f"{self.project_code} — {self.project_name}"
 
-    def measured_progress(self):
+    def measured_progress(self, as_of=None):
         """
         Live progress rolled up from this project's contracts — the
         measured truth (BOQ quantities + certified IPCs) rather than the
@@ -125,8 +148,13 @@ class Project(models.Model):
         total_certified = Decimal('0')
         weighted_phys = Decimal('0')
         has_measured_phys = False
+        starts, ends = [], []
 
         for c in self.contracts.all():
+            end = c.revised_completion_date or c.original_completion_date
+            if c.commencement_date and end:
+                starts.append(c.commencement_date)
+                ends.append(end)
             value = c.current_value() or Decimal('0')
             total_value += value
             total_certified += c.certified_total() or Decimal('0')
@@ -138,7 +166,16 @@ class Project(models.Model):
                 )
                 weighted_phys += phys * value
 
+        time_pct = None
+        if starts:
+            today = as_of or timezone.now().date()
+            total_days = (max(ends) - min(starts)).days
+            if total_days > 0:
+                elapsed = (today - min(starts)).days
+                time_pct = Decimal(str(round(min(max(elapsed, 0) / total_days * 100, 100), 2)))
+
         return {
+            'time': time_pct,
             'physical': (
                 round(weighted_phys / total_value, 2)
                 if has_measured_phys and total_value else None

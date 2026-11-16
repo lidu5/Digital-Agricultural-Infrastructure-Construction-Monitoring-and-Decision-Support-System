@@ -104,7 +104,7 @@ export default function ContractDetail() {
   const totalAdvanceDeduction = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.advance_deduction || 0), 0)
   const totalDeductions = totalRetention + totalAdvanceDeduction
   const netPayable = totalCertified - totalDeductions
-  const unpaidCertified = totalCertified - totalPaid
+  const outstandingPayable = netPayable - totalPaid
   const contractValue = parseFloat(contract.revised_contract_amount || contract.contract_amount || 0)
   const remainingToCertify = contractValue - totalCertified
   const advanceBalance = parseFloat(contract.advance_payment_amount || 0) - totalAdvanceDeduction
@@ -319,7 +319,7 @@ export default function ContractDetail() {
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Payments</p>
                 <Row label="Net Payable (Certified − Deductions)" value={netPayable} />
                 <Row label="Total Paid" value={totalPaid} valueClass="text-green-700 font-semibold" />
-                <Row label="Unpaid Certified" value={unpaidCertified} valueClass={unpaidCertified > 0 ? 'text-orange-600 font-semibold' : 'text-slate-700'} />
+                <Row label="Outstanding Payable (Net Payable − Paid)" value={outstandingPayable} valueClass={outstandingPayable > 0 ? 'text-orange-600 font-semibold' : 'text-slate-700'} />
               </div>
 
               {/* Advance */}

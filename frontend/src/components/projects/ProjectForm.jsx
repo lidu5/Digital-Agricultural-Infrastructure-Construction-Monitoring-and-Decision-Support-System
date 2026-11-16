@@ -1,15 +1,36 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { X, ChevronDown, Check } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import LocationInput, { EMPTY_LOCATION } from './LocationInput'
 
 export default function ProjectForm({ onClose, onSuccess, editingProject = null }) {
   const { user, isAdmin, isRegionalManager, userRegion } = useAuth()
   const [loading, setLoading] = useState(false)
   const [showCropMenu, setShowCropMenu] = useState(false)
+  const cropMenuRef = useRef(null)
+
+  // Close the crop menu on outside click or Escape.
+  useEffect(() => {
+    if (!showCropMenu) return
+    const onMouseDown = (e) => {
+      if (cropMenuRef.current && !cropMenuRef.current.contains(e.target)) {
+        setShowCropMenu(false)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowCropMenu(false)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showCropMenu])
   const [lookupData, setLookupData] = useState({
     regions: [],
     zones: [],
@@ -43,8 +64,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
     target_beneficiaries_thh: '',
     target_beneficiaries_male: '',
     target_beneficiaries_female: '',
-    latitude: '',
-    longitude: '',
+    location: EMPTY_LOCATION,
     crops: [],
   })
 
@@ -69,8 +89,18 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
         target_beneficiaries_thh: editingProject.target_beneficiaries_thh || '',
         target_beneficiaries_male: editingProject.target_beneficiaries_male || '',
         target_beneficiaries_female: editingProject.target_beneficiaries_female || '',
-        latitude: editingProject.latitude || '',
-        longitude: editingProject.longitude || '',
+        location: {
+          input_mode: editingProject.input_mode || (editingProject.latitude != null ? 'decimal' : 'utm'),
+          utm_zone: editingProject.utm_zone ?? 37,
+          utm_hemisphere: editingProject.utm_hemisphere || 'N',
+          utm_easting: editingProject.utm_easting ?? '',
+          utm_northing: editingProject.utm_northing ?? '',
+          datum: editingProject.datum || 'wgs84',
+          elevation: editingProject.elevation ?? '',
+          position_method: editingProject.position_method || '',
+          latitude: editingProject.latitude ?? '',
+          longitude: editingProject.longitude ?? '',
+        },
         crops: editingProject.crops || [],
       })
     }
@@ -146,16 +176,26 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
     setLoading(true)
 
     try {
-      const payload = { ...formData }
-      
+      const { location, ...rest } = formData
+      const payload = { ...rest, ...location }
+
+      // UTM mode with nothing entered = "no location", not an error.
+      const utmEmpty =
+        payload.input_mode === 'utm' &&
+        !payload.utm_easting && !payload.utm_northing
+      if (utmEmpty) payload.input_mode = ''
+
       // Regional managers can only create in their region
       if (isRegionalManager) {
         payload.region = userRegion
       }
 
-      // Convert empty strings to null for optional fields
+      // Convert empty strings to null for optional fields — but keep ''
+      // for the CharFields below: the API accepts blank strings there
+      // and rejects null, which would fail the whole request.
+      const BLANK_OK = new Set(['input_mode', 'utm_hemisphere', 'datum', 'position_method'])
       Object.keys(payload).forEach(key => {
-        if (payload[key] === '') {
+        if (payload[key] === '' && !BLANK_OK.has(key)) {
           payload[key] = null
         }
       })
@@ -278,22 +318,11 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   ))}
                 </Select>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                <Input
-                  label="Latitude"
-                  type="number"
-                  step="any"
-                  value={formData.latitude}
-                  onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
-                  placeholder="e.g., 9.145"
-                />
-                <Input
-                  label="Longitude"
-                  type="number"
-                  step="any"
-                  value={formData.longitude}
-                  onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
-                  placeholder="e.g., 40.4897"
+              <div className="mt-4 pt-4 border-t border-slate-100">
+                <h4 className="text-sm font-semibold text-slate-700 mb-3">Site Location (GPS / Survey)</h4>
+                <LocationInput
+                  value={formData.location}
+                  onChange={(loc) => setFormData({ ...formData, location: loc })}
                 />
               </div>
             </div>
@@ -385,10 +414,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
             <div>
               <h3 className="text-lg font-semibold text-slate-900 mb-4">Main Crops</h3>
               {lookupData.crops.length > 0 ? (
-                <div className="relative max-w-md">
-                  {showCropMenu && (
-                    <div className="fixed inset-0 z-10" onClick={() => setShowCropMenu(false)} />
-                  )}
+                <div className="relative max-w-md" ref={cropMenuRef}>
                   <button
                     type="button"
                     onClick={() => setShowCropMenu((v) => !v)}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, MapPin, Users, Droplet, Calendar, AlertCircle, Plus, Pencil, Trash2 } from 'lucide-react'
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, Popup, LayerGroup, LayersControl } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
@@ -369,11 +369,34 @@ export default function ProjectDetail() {
             <CardContent>
               {hasGps ? (
                 <>
-                  <MapContainer center={projectCoords} zoom={13} style={{ height: '400px', width: '100%' }}>
-                    <TileLayer
-                      attribution='&copy; OpenStreetMap contributors'
-                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    />
+                  <MapContainer
+                    center={[9.0, 40.0]}
+                    zoom={6}
+                    minZoom={6}
+                    maxZoom={18}
+                    maxBounds={[[3, 33], [15, 48]]}
+                    maxBoundsViscosity={1.0}
+                    style={{ height: '400px', width: '100%' }}
+                  >
+                    <LayersControl position="topright">
+                      <LayersControl.BaseLayer checked name="Streets">
+                        <TileLayer
+                          attribution='&copy; OpenStreetMap contributors'
+                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                        />
+                      </LayersControl.BaseLayer>
+                      <LayersControl.BaseLayer name="Satellite">
+                        <LayerGroup>
+                          <TileLayer
+                            attribution="Tiles &copy; Esri"
+                            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                          />
+                          <TileLayer
+                            url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+                          />
+                        </LayerGroup>
+                      </LayersControl.BaseLayer>
+                    </LayersControl>
                     <CircleMarker
                       center={projectCoords}
                       radius={10}
