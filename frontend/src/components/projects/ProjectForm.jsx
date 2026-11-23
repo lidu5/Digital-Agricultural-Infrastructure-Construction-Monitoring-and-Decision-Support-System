@@ -6,10 +6,31 @@ import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
 import LocationInput, { EMPTY_LOCATION } from './LocationInput'
+import { isInEthiopia } from '../../utils/ethiopiaBoundary'
+import toast from 'react-hot-toast'
+// Returns an error message, or null if the coordinates are valid
+const validateCoordinates = ({ latitude, longitude }) => {
+  const hasLat = latitude !== '' && latitude != null
+  const hasLon = longitude !== '' && longitude != null
+  if (!hasLat && !hasLon) return null // both empty is allowed
+  if (hasLat !== hasLon) return 'Enter both latitude and longitude, or leave both empty.'
+
+  const lat = Number(latitude)
+  const lon = Number(longitude)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return 'Latitude and longitude must be valid numbers.'
+  }
+  if (!isInEthiopia(lat, lon)) {
+    return 'These coordinates are outside Ethiopia. Please check the latitude and longitude.'
+  }
+  return null
+}
 
 export default function ProjectForm({ onClose, onSuccess, editingProject = null }) {
   const { user, isAdmin, isRegionalManager, userRegion } = useAuth()
   const [loading, setLoading] = useState(false)
+  const [showCoordError, setShowCoordError] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [showCropMenu, setShowCropMenu] = useState(false)
   const cropMenuRef = useRef(null)
 
@@ -155,6 +176,8 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
     }
   }
 
+  const coordError = validateCoordinates(formData)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
 
@@ -166,14 +189,29 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
       Number(target_beneficiaries_thh) !==
         Number(target_beneficiaries_male) + Number(target_beneficiaries_female)
     ) {
-      alert(
-        'Target Beneficiaries (Households) must equal ' +
-        'Male Beneficiaries + Female Beneficiaries.'
-      )
+      const total = Number(target_beneficiaries_male) + Number(target_beneficiaries_female)
+      setFieldErrors({
+        target_beneficiaries_thh: [
+          'Target Beneficiaries (Households) must equal ' +
+          `Male Beneficiaries + Female Beneficiaries (${total}).`
+        ],
+      })
+      setTimeout(() => {
+        document.querySelector('.border-red-500')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 0)
+      return
+    }
+
+    if (coordError) {
+      setShowCoordError(true)
+      setTimeout(() => {
+        document.getElementById('coord-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 0)
       return
     }
 
     setLoading(true)
+    setFieldErrors({})
 
     try {
       const { location, ...rest } = formData
@@ -210,11 +248,16 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
       onClose()
     } catch (err) {
       console.error('Failed to save project:', err)
-      console.error('Error response:', err.response?.data)
-      const errorMsg = err.response?.data 
-        ? JSON.stringify(err.response.data, null, 2)
-        : err.response?.data?.detail || 'Unknown error'
-      alert('Failed to save project:\n' + errorMsg)
+      const data = err.response?.data
+      if (err.response?.status === 400 && data && typeof data === 'object' && !Array.isArray(data)) {
+        setFieldErrors(data)
+        toast.error('Please fix the highlighted fields.')
+        setTimeout(() => {
+          document.querySelector('.border-red-500')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        }, 0)
+      } else {
+        toast.error('Failed to save project: ' + (data?.detail || err.message || 'Unknown error'))
+      }
     } finally {
       setLoading(false)
     }
@@ -228,6 +271,21 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
         : [...prev.crops, cropId],
     }))
   }
+
+  // First error message for a field, from the API's 400 response ({field: [msgs]})
+  const fieldError = (name) => {
+    const v = fieldErrors[name]
+    return Array.isArray(v) ? v[0] : (v || null)
+  }
+
+  const LOCATION_FIELDS = new Set([
+    'input_mode', 'utm_zone', 'utm_hemisphere', 'utm_easting', 'utm_northing',
+    'datum', 'elevation', 'position_method', 'latitude', 'longitude',
+    'gps_location', 'location', 'non_field_errors',
+  ])
+  const locationErrors = Object.entries(fieldErrors)
+    .filter(([k]) => LOCATION_FIELDS.has(k))
+    .flatMap(([, v]) => (Array.isArray(v) ? v : [v]))
 
   const filteredZones = lookupData.zones.filter(z => z.region === parseInt(formData.region))
   const filteredWoredas = lookupData.woredas.filter(w => w.zone === parseInt(formData.zone))
@@ -255,12 +313,14 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Project Name"
                   value={formData.project_name}
                   onChange={(e) => setFormData({ ...formData, project_name: e.target.value })}
+                  error={fieldError('project_name')}
                   required
                 />
                 <Input
                   label="Project Code"
                   value={formData.project_code}
                   onChange={(e) => setFormData({ ...formData, project_code: e.target.value })}
+                  error={fieldError('project_code')}
                   required
                 />
               </div>
@@ -276,6 +336,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   onChange={(e) => setFormData({ ...formData, region: e.target.value, zone: '', woreda: '', kebele: '' })}
                   required
                   disabled={isRegionalManager}
+                  error={fieldError('region')}
                 >
                   <option value="">Select Region</option>
                   {lookupData.regions.map((r) => (
@@ -288,6 +349,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   onChange={(e) => setFormData({ ...formData, zone: e.target.value, woreda: '', kebele: '' })}
                   required
                   disabled={!formData.region}
+                  error={fieldError('zone')}
                 >
                   <option value="">Select Zone</option>
                   {filteredZones.map((z) => (
@@ -300,6 +362,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   onChange={(e) => setFormData({ ...formData, woreda: e.target.value, kebele: '' })}
                   required
                   disabled={!formData.zone}
+                  error={fieldError('woreda')}
                 >
                   <option value="">Select Woreda</option>
                   {filteredWoredas.map((w) => (
@@ -311,6 +374,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   value={formData.kebele}
                   onChange={(e) => setFormData({ ...formData, kebele: e.target.value })}
                   disabled={!formData.woreda}
+                  error={fieldError('kebele')}
                 >
                   <option value="">Select Kebele (Optional)</option>
                   {filteredKebeles.map((k) => (
@@ -325,6 +389,19 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   onChange={(loc) => setFormData({ ...formData, location: loc })}
                 />
               </div>
+              {showCoordError && coordError && (
+                <p
+                  id="coord-error"
+                  className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {coordError}
+                </p>
+              )}
+              {locationErrors.length > 0 && (
+                <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {locationErrors.map((m, i) => <p key={i}>{m}</p>)}
+                </div>
+              )}
             </div>
 
             {/* Project Classification */}
@@ -335,6 +412,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Project Type"
                   value={formData.project_type}
                   onChange={(e) => setFormData({ ...formData, project_type: e.target.value })}
+                  error={fieldError('project_type')}
                   required
                 >
                   <option value="">Select Type</option>
@@ -346,6 +424,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Water Source"
                   value={formData.water_source}
                   onChange={(e) => setFormData({ ...formData, water_source: e.target.value })}
+                  error={fieldError('water_source')}
                   required
                 >
                   <option value="">Select Water Source</option>
@@ -357,6 +436,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Irrigation Technology"
                   value={formData.irrigation_technology}
                   onChange={(e) => setFormData({ ...formData, irrigation_technology: e.target.value })}
+                  error={fieldError('irrigation_technology')}
                   required
                 >
                   <option value="">Select Technology</option>
@@ -368,6 +448,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Irrigation System"
                   value={formData.irrigation_system}
                   onChange={(e) => setFormData({ ...formData, irrigation_system: e.target.value })}
+                  error={fieldError('irrigation_system')}
                   required
                 >
                   <option value="">Select System</option>
@@ -379,6 +460,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Project Category"
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                  error={fieldError('category')}
                   required
                 >
                   <option value="">Select Category</option>
@@ -390,6 +472,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Financing Source"
                   value={formData.financing_source}
                   onChange={(e) => setFormData({ ...formData, financing_source: e.target.value })}
+                  error={fieldError('financing_source')}
                   required
                 >
                   <option value="">Select Financing Source</option>
@@ -401,6 +484,7 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   label="Program (Optional)"
                   value={formData.program}
                   onChange={(e) => setFormData({ ...formData, program: e.target.value })}
+                  error={fieldError('program')}
                 >
                   <option value="">No Program</option>
                   {lookupData.programs.map((p) => (
@@ -468,6 +552,9 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
               ) : (
                 <p className="text-sm text-slate-500">No crops defined yet — add them under Admin → Lookup Tables.</p>
               )}
+              {fieldError('crops') && (
+                <p className="mt-2 text-sm text-red-600">{fieldError('crops')}</p>
+              )}
             </div>
 
             {/* Project Details */}
@@ -480,24 +567,28 @@ export default function ProjectForm({ onClose, onSuccess, editingProject = null 
                   step="0.01"
                   value={formData.designed_irrigable_area_ha}
                   onChange={(e) => setFormData({ ...formData, designed_irrigable_area_ha: e.target.value })}
+                  error={fieldError('designed_irrigable_area_ha')}
                 />
                 <Input
                   label="Target Beneficiaries (Households)"
                   type="number"
                   value={formData.target_beneficiaries_thh}
                   onChange={(e) => setFormData({ ...formData, target_beneficiaries_thh: e.target.value })}
+                  error={fieldError('target_beneficiaries_thh')}
                 />
                 <Input
                   label="Male Beneficiaries"
                   type="number"
                   value={formData.target_beneficiaries_male}
                   onChange={(e) => setFormData({ ...formData, target_beneficiaries_male: e.target.value })}
+                  error={fieldError('target_beneficiaries_male')}
                 />
                 <Input
                   label="Female Beneficiaries"
                   type="number"
                   value={formData.target_beneficiaries_female}
                   onChange={(e) => setFormData({ ...formData, target_beneficiaries_female: e.target.value })}
+                  error={fieldError('target_beneficiaries_female')}
                 />
               </div>
             </div>

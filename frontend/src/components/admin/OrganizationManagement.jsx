@@ -6,6 +6,7 @@ import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '.
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import toast from 'react-hot-toast'
 
 export default function OrganizationManagement() {
   const [organizations, setOrganizations] = useState([])
@@ -47,7 +48,7 @@ export default function OrganizationManagement() {
       })
       .catch((err) => {
         console.error(err)
-        alert('Failed to save organization: ' + (err.response?.data?.detail || 'Unknown error'))
+        toast.error('Failed to save organization: ' + (err.response?.data?.detail || 'Unknown error'))
       })
   }
 
@@ -58,7 +59,7 @@ export default function OrganizationManagement() {
       .then(() => loadOrganizations())
       .catch((err) => {
         console.error(err)
-        alert('Failed to delete organization')
+        toast.error('Failed to delete organization')
       })
   }
 

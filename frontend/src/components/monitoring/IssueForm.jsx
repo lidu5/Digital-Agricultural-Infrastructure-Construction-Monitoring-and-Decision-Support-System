@@ -5,6 +5,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
+import toast from 'react-hot-toast'
 
 export default function IssueForm({ project, onClose, onSuccess, editingIssue = null }) {
   const { user } = useAuth()
@@ -91,7 +92,7 @@ export default function IssueForm({ project, onClose, onSuccess, editingIssue = 
       const errorMsg = err.response?.data 
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save issue:\n' + errorMsg)
+      toast.error('Failed to save issue:\n' + errorMsg)
     } finally {
       setLoading(false)
     }

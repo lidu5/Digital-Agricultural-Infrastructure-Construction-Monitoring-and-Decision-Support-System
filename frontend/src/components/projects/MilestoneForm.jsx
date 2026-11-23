@@ -5,7 +5,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
-
+import toast from 'react-hot-toast'
 export default function MilestoneForm({ project, onClose, onSuccess, editingMilestone = null }) {
   const { user } = useAuth()
   const [loading, setLoading] = useState(false)
@@ -73,7 +73,7 @@ export default function MilestoneForm({ project, onClose, onSuccess, editingMile
       if (err.response?.data?.non_field_errors) {
         const errors = err.response.data.non_field_errors
         if (errors.some(e => e.includes('unique'))) {
-          alert('This milestone type already exists for this project.\n\nPlease choose a different milestone type or edit the existing one.')
+          toast.error('This milestone type already exists for this project.\n\nPlease choose a different milestone type or edit the existing one.')
           return
         }
       }
@@ -81,7 +81,7 @@ export default function MilestoneForm({ project, onClose, onSuccess, editingMile
       const errorMsg = err.response?.data 
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save milestone:\n' + errorMsg)
+      toast.error('Failed to save milestone:\n' + errorMsg)
     } finally {
       setLoading(false)
     }

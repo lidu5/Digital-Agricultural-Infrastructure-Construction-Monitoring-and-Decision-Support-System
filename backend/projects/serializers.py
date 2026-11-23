@@ -1,7 +1,10 @@
+import math
+
 from rest_framework import serializers
 from django.contrib.gis.geos import Point
 from . import geo
 from .models import Program, Project, ProjectMilestone, MilestoneType
+from .ethiopia_boundary import is_in_ethiopia
 
 
 class ProgramSerializer(serializers.ModelSerializer):
@@ -118,6 +121,17 @@ class ProjectSerializer(serializers.ModelSerializer):
                 {'latitude': 'Provide both latitude and longitude, or neither.'}
             )
         return attrs
+
+    def _check_coord(self, value, label):
+        if value is not None and not math.isfinite(value):
+            raise serializers.ValidationError(f'{label} must be a valid number.')
+        return value
+
+    def validate_latitude(self, value):
+        return self._check_coord(value, 'Latitude')
+
+    def validate_longitude(self, value):
+        return self._check_coord(value, 'Longitude')
 
     def create(self, validated_data):
         validated_data.pop('latitude', None)

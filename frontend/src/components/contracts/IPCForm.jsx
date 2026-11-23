@@ -4,6 +4,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
+import toast from 'react-hot-toast'
 
 export default function IPCForm({ contractId, onClose, onSuccess, editingIPC = null }) {
   const [loading, setLoading] = useState(false)
@@ -103,7 +104,7 @@ export default function IPCForm({ contractId, onClose, onSuccess, editingIPC = n
       const errorMsg = err.response?.data
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save IPC:\n' + errorMsg)
+      toast.error('Failed to save IPC:\n' + errorMsg)
     } finally {
       setLoading(false)
     }
