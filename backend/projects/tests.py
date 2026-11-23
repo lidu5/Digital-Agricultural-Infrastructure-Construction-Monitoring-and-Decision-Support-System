@@ -109,7 +109,8 @@ class LocationAPITests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(
-            username='admin', password='pass', role='admin')
+            email='admin@example.com', password='pass',
+            full_name='Admin', role='admin')
         cls.region = Region.objects.create(name='Amhara')
         cls.zone = Zone.objects.create(name='North Gondar', region=cls.region)
         cls.woreda = Woreda.objects.create(name='Gondar', zone=cls.zone)
