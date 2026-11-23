@@ -295,7 +295,7 @@ export default function ContractDetail() {
                 <div className="w-full bg-slate-200 rounded-full h-2.5">
                   <div className="bg-blue-500 h-2.5 rounded-full transition-all" style={{ width: `${financialProgressPct}%` }} />
                 </div>
-                <p className="text-xs text-slate-400 mt-1">Σ IPC certified ÷ {contract.revised_contract_amount ? 'revised ' : ''}contract value</p>
+                <p className="text-xs text-slate-400 mt-1">Σ IPC certified ÷ {contract.revised_contract_amount ? 'revised ' : ''}contract value (includes approved variation orders)</p>
               </div>
 
               {/* Contract Value & Remaining */}

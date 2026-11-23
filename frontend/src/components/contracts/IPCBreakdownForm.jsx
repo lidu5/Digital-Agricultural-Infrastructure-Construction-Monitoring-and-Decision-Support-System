@@ -3,6 +3,7 @@ import { X, Info, AlertTriangle } from 'lucide-react'
 import api from '../../api'
 import Button from '../ui/Button'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
+import toast from 'react-hot-toast'
 
 const fmt = (n) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
@@ -89,7 +90,7 @@ export default function IPCBreakdownForm({ contractId, ipc, onClose, onSuccess }
       onSuccess()
       onClose()
     } catch (err) {
-      alert(
+      toast.error(
         'Failed to save BOQ breakdown:\n' +
           JSON.stringify(err.response?.data || err.message, null, 2)
       )
@@ -153,9 +154,10 @@ export default function IPCBreakdownForm({ contractId, ipc, onClose, onSuccess }
             <div className="flex items-start gap-2 rounded-md bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-700 mb-4">
               <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
               <span>
-                Enter the certified amount for each BOQ item included in this IPC. Leave items
-                blank if they were not claimed. The allocated total should match the IPC certified
-                amount.
+                The certified amount of each BOQ line is now calculated by the system from the
+                quantity done in this IPC period (quantity × unit rate), so it can no longer be
+                typed here. Quantity entry arrives with the new BOQ breakdown screen. Lines
+                entered earlier keep their old amounts until then.
               </span>
             </div>
 
@@ -219,10 +221,8 @@ export default function IPCBreakdownForm({ contractId, ipc, onClose, onSuccess }
                               min="0"
                               placeholder="0.00"
                               value={row.certified_amount_etb || ''}
-                              onChange={(e) =>
-                                setField(item.item_id, 'certified_amount_etb', e.target.value)
-                              }
-                              className={`w-full px-2 py-1 border rounded text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                              readOnly
+                              className={`w-full px-2 py-1 border rounded text-sm tabular-nums bg-slate-50 text-slate-500 focus:outline-none ${
                                 isOver ? 'border-red-400 bg-red-50' : 'border-slate-300'
                               }`}
                             />

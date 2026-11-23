@@ -324,7 +324,7 @@ export default function ProjectDetail() {
                 </div>
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="text-slate-600">Financial Progress</span>
+                    <span className="text-slate-600">Financial Progress <span className="text-[10px] text-slate-400">(incl. approved VOs)</span></span>
                     <span className="font-medium">{project.financial_status_pct}%</span>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-2">
@@ -376,7 +376,7 @@ export default function ProjectDetail() {
                     maxZoom={18}
                     maxBounds={[[3, 33], [15, 48]]}
                     maxBoundsViscosity={1.0}
-                    style={{ height: '400px', width: '100%' }}
+                    style={{ height: '520px', width: '100%' }}
                   >
                     <LayersControl position="topright">
                       <LayersControl.BaseLayer checked name="Streets">
@@ -445,7 +445,7 @@ export default function ProjectDetail() {
                   <Tooltip />
                   <Legend />
                   <Line type="monotone" dataKey="physical" stroke="#3b82f6" name="Physical %" />
-                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial %" />
+                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial % (incl. VOs)" />
                   <Line type="monotone" dataKey="time" stroke="#eab308" name="Time %" />
                 </LineChart>
               </ResponsiveContainer>
@@ -460,7 +460,7 @@ export default function ProjectDetail() {
                   <TableRow>
                     <TableHead>Record Date</TableHead>
                     <TableHead>Physical %</TableHead>
-                    <TableHead>Financial %</TableHead>
+                    <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">incl. approved VOs</div></TableHead>
                     <TableHead>Time %</TableHead>
                     <TableHead>Recorded By</TableHead>
                     {canEdit && <TableHead></TableHead>}

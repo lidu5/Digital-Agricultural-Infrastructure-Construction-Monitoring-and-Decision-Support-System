@@ -11,7 +11,7 @@ import {
 import api from '../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/Table'
-
+import toast from 'react-hot-toast'
 const selectCls = 'border border-slate-300 rounded-md px-2.5 py-1.5 text-sm bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 const STATUS_META = {
@@ -123,7 +123,7 @@ function RegionChart({ cards }) {
         <Tooltip cursor={{ fill: '#f1f5f9' }} formatter={(v) => `${v}%`} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar dataKey="Physical" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={26} />
-        <Bar dataKey="Financial" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={26} />
+        <Bar dataKey="Financial" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={26} name="Financial % (incl. VOs)" />
       </BarChart>
     </ResponsiveContainer>
   )
@@ -343,7 +343,7 @@ export default function NationalDashboard() {
       }))
     } catch (err) {
       console.error(err)
-      alert('Failed to update priority')
+      toast.error('Failed to update priority')
     } finally {
       setSavingPriority(null)
     }
@@ -556,7 +556,7 @@ export default function NationalDashboard() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {['Code', 'Name', 'Region', 'Status', 'Physical', 'Financial', 'Time', 'Last update', 'Support', 'Priority'].map((h) => (
+                  {['Code', 'Name', 'Region', 'Status', 'Physical', 'Financial (incl. VOs)', 'Time', 'Last update', 'Support', 'Priority'].map((h) => (
                     <TableHead key={h} className="sticky top-0 bg-slate-50 z-10">{h}</TableHead>
                   ))}
                 </TableRow>

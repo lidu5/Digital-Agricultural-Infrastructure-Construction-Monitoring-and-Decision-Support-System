@@ -8,7 +8,7 @@ import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import { Select } from '../components/ui/Input'
 import DocumentForm from '../components/monitoring/DocumentForm'
-
+import toast from 'react-hot-toast'
 export default function Monitoring() {
   const { hasPermission } = useAuth()
   const canEdit = hasPermission('edit')
@@ -44,7 +44,7 @@ export default function Monitoring() {
       loadData()
     } catch (err) {
       console.error('Failed to delete document:', err)
-      alert('Failed to delete document.')
+      toast.error('Failed to delete document.')
     }
   }
 
@@ -96,7 +96,7 @@ export default function Monitoring() {
                   <TableHead>Date</TableHead>
                   <TableHead>Project</TableHead>
                   <TableHead>Physical %</TableHead>
-                  <TableHead>Financial %</TableHead>
+                  <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">incl. approved VOs</div></TableHead>
                   <TableHead>Time %</TableHead>
                   <TableHead>Recorded By</TableHead>
                 </TableRow>

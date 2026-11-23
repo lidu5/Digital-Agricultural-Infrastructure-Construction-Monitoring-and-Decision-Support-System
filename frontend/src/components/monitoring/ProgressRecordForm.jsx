@@ -5,7 +5,7 @@ import api from '../../api'
 import Card, { CardContent, CardHeader, CardTitle } from '../ui/Card'
 import Button from '../ui/Button'
 import Input from '../ui/Input'
-
+import toast from 'react-hot-toast'
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / MS_PER_DAY)
@@ -131,7 +131,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
       if (err.response?.data?.non_field_errors) {
         const errors = err.response.data.non_field_errors
         if (errors.some(e => e.includes('unique'))) {
-          alert('A progress record already exists for this project on this date.\n\nPlease choose a different date or edit the existing record.')
+          toast.error('A progress record already exists for this project on this date.\n\nPlease choose a different date or edit the existing record.')
           return
         }
       }
@@ -139,7 +139,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
       const errorMsg = err.response?.data 
         ? JSON.stringify(err.response.data, null, 2)
         : 'Unknown error'
-      alert('Failed to save progress record:\n' + errorMsg)
+      toast.error('Failed to save progress record:\n' + errorMsg)
     } finally {
       setLoading(false)
     }
@@ -231,7 +231,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
                       <div className="text-xl font-extrabold text-blue-800 mt-1">
                         {Number(selectedContract?.financial_progress_pct || 0).toFixed(2)}%
                       </div>
-                      <div className="text-[11px] text-blue-700/70 mt-1">From certified IPCs</div>
+                      <div className="text-[11px] text-blue-700/70 mt-1">From certified IPCs ÷ contract value (incl. approved VOs)</div>
                     </div>
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                       <div className="text-xs font-medium text-amber-700">Time elapsed</div>
@@ -342,6 +342,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
                 {financialPct > 0 && (
                   <div className="mt-2 text-sm text-slate-600">
                     Financial Progress: <strong>{financialPct}%</strong>
+                    <span className="block text-[11px] text-slate-400">certified ÷ contract value (incl. approved VOs)</span>
                   </div>
                 )}
               </div>
