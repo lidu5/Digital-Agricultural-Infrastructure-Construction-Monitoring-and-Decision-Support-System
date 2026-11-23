@@ -144,6 +144,8 @@ class Project(models.Model):
         current value. Returns Decimal-or-None per key so callers can
         fall back to reported ProgressRecord data.
         """
+        from contracts.services.boq_progress import physical_progress
+
         total_value = Decimal('0')
         total_certified = Decimal('0')
         weighted_phys = Decimal('0')
@@ -158,12 +160,9 @@ class Project(models.Model):
             value = c.current_value() or Decimal('0')
             total_value += value
             total_certified += c.certified_total() or Decimal('0')
-            if c.boq_items.exists():
+            phys = physical_progress(c, as_of=as_of)['physical_pct']
+            if phys is not None:
                 has_measured_phys = True
-                phys = sum(
-                    (i.physical_progress_pct for i in c.boq_items.all()),
-                    Decimal('0'),
-                )
                 weighted_phys += phys * value
 
         time_pct = None

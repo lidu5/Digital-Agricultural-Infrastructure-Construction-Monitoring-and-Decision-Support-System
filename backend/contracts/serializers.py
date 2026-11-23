@@ -16,6 +16,7 @@ from .models import (
     PhysicalProgress,
     IPCLineItem,
 )
+from .services.boq_progress import physical_progress
 from .signals import recalculate_revised_amount
 
 
@@ -155,16 +156,22 @@ class IPCSerializer(serializers.ModelSerializer):
             "ipc_id",
             "contract",
             "ipc_number",
+            "sequence",
             "ipc_date",
             "certified_amount",
             "paid_amount",
             "retention_amount",
             "advance_deduction",
+            "boq_status",
+            "boq_difference",
             "created_at",
         ]
 
         read_only_fields = [
             "ipc_id",
+            "sequence",
+            "boq_status",
+            "boq_difference",
             "created_at",
         ]
 
@@ -286,7 +293,8 @@ class ContractSerializer(serializers.ModelSerializer):
 
     def get_physical_progress_pct(self, obj):
         """Sum of each BOQ item's weighted physical contribution (items' weights total 100%)."""
-        return round(sum((i.physical_progress_pct for i in obj.boq_items.all()), Decimal('0')), 2)
+        pct = physical_progress(obj)['physical_pct']
+        return round(pct, 2) if pct is not None else Decimal('0')
 
     def get_has_boq_items(self, obj):
         return obj.boq_items.exists()
@@ -350,6 +358,7 @@ class ContractSerializer(serializers.ModelSerializer):
 
             # Status
             "current_status",
+            "boq_locked_at",
 
             # Computed progress
             "financial_progress_pct",
@@ -377,6 +386,7 @@ class ContractSerializer(serializers.ModelSerializer):
             "revised_completion_date",
             # Computed from sum of IPC advance_deduction fields — not directly editable.
             "advance_payment_recovered",
+            "boq_locked_at",
         ]
 
     def validate(self, attrs):
@@ -458,46 +468,19 @@ class BOQItemSerializer(serializers.ModelSerializer):
         fields = [
             'item_id', 'section', 'section_code', 'section_title', 'contract',
             'item_no', 'description', 'unit', 'quantity', 'unit_rate_etb',
-            'total_price_etb', 'weight_pct',
+            'total_price_etb', 'weight_pct', 'sort_order',
             'cumulative_qty_completed', 'qty_completion_pct',
             'physical_progress_pct', 'cumulative_certified_etb', 'financial_progress_pct',
         ]
-        read_only_fields = ['item_id']
+        # total price and weight are calculated by the system, never typed
+        read_only_fields = ['item_id', 'total_price_etb', 'weight_pct', 'sort_order']
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
 
-        weight_pct = attrs.get('weight_pct')
-        if weight_pct is not None:
-            if weight_pct <= Decimal('0'):
-                raise serializers.ValidationError(
-                    {'weight_pct': 'Weight must be greater than 0.'}
-                )
-            contract = attrs.get('contract') or (self.instance.contract if self.instance else None)
-            if contract:
-                existing_total = (
-                    BOQItem.objects
-                    .filter(contract=contract)
-                    .exclude(pk=self.instance.pk if self.instance else None)
-                    .aggregate(total=Sum('weight_pct'))['total'] or Decimal('0')
-                )
-                new_total = existing_total + weight_pct
-                if new_total > Decimal('100'):
-                    raise serializers.ValidationError({
-                        'weight_pct': (
-                            f'Total weight would reach {new_total:.4f}%, exceeding 100%. '
-                            f'Current allocated weight (excluding this item): {existing_total:.4f}%. '
-                            f'Maximum you can assign here: {Decimal("100") - existing_total:.4f}%.'
-                        )
-                    })
-
         quantity = attrs.get('quantity')
         if quantity is not None and quantity <= Decimal('0'):
             raise serializers.ValidationError({'quantity': 'Quantity must be greater than 0.'})
-
-        total_price = attrs.get('total_price_etb')
-        if total_price is not None and total_price < Decimal('0'):
-            raise serializers.ValidationError({'total_price_etb': 'Total price cannot be negative.'})
 
         unit_rate = attrs.get('unit_rate_etb')
         if unit_rate is not None and unit_rate < Decimal('0'):
@@ -517,7 +500,7 @@ class BOQSectionSerializer(serializers.ModelSerializer):
         model = BOQSection
         fields = [
             'section_id', 'contract', 'parent_section', 'parent_section_code',
-            'code', 'title',
+            'code', 'title', 'sort_order',
             'items', 'child_sections',
             'physical_progress_pct', 'financial_progress_pct',
         ]
@@ -563,30 +546,35 @@ class PhysicalProgressSerializer(serializers.ModelSerializer):
         fields = [
             'progress_id', 'boq_item', 'boq_item_no', 'boq_item_description',
             'boq_item_unit', 'boq_item_quantity',
-            'record_date', 'actual_qty_completed',
+            'record_date', 'actual_qty_completed', 'exceeds_contract_qty',
             'recorded_by', 'recorded_by_name',
             'qty_completion_pct', 'physical_progress_pct',
             'created_at',
         ]
-        read_only_fields = ['progress_id', 'recorded_by', 'created_at']
+        read_only_fields = ['progress_id', 'exceeds_contract_qty', 'recorded_by', 'created_at']
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
         boq_item = attrs.get('boq_item') or (self.instance.boq_item if self.instance else None)
         actual_qty = attrs.get('actual_qty_completed')
+        record_date = attrs.get('record_date') or (self.instance.record_date if self.instance else None)
 
         if actual_qty is not None:
             if actual_qty < Decimal('0'):
                 raise serializers.ValidationError(
                     {'actual_qty_completed': 'Quantity cannot be negative.'}
                 )
-            if boq_item and actual_qty > boq_item.quantity:
-                raise serializers.ValidationError({
-                    'actual_qty_completed': (
-                        f'Actual quantity ({actual_qty}) cannot exceed the '
-                        f'BOQ item quantity ({boq_item.quantity}).'
-                    )
-                })
+            # Quantity above the BOQ quantity is allowed: it is flagged
+            # (exceeds_contract_qty) and the line's progress stays capped at 100%.
+            if boq_item is not None and record_date is not None:
+                candidate = PhysicalProgress(
+                    pk=self.instance.pk if self.instance else None,
+                    boq_item=boq_item, record_date=record_date,
+                    actual_qty_completed=actual_qty,
+                )
+                error = candidate.cumulative_error()
+                if error:
+                    raise serializers.ValidationError({'actual_qty_completed': error})
         return attrs
 
 
@@ -606,21 +594,23 @@ class IPCLineItemSerializer(serializers.ModelSerializer):
             'line_item_id',
             'boq_item', 'boq_item_no', 'boq_item_description', 'boq_item_total_price',
             'ipc', 'ipc_number', 'ipc_date',
-            'certified_amount_etb', 'remarks',
+            'quantity_this_period', 'certified_amount_etb', 'remarks',
             'financial_progress_pct',
+            'recorded_by',
             'created_at',
         ]
-        read_only_fields = ['line_item_id', 'created_at']
+        # the certified amount is calculated (quantity x unit rate), never typed
+        read_only_fields = ['line_item_id', 'certified_amount_etb', 'recorded_by', 'created_at']
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
         boq_item = attrs.get('boq_item') or (self.instance.boq_item if self.instance else None)
         ipc = attrs.get('ipc') or (self.instance.ipc if self.instance else None)
-        certified = attrs.get('certified_amount_etb', Decimal('0')) or Decimal('0')
+        quantity = attrs.get('quantity_this_period')
 
-        if certified < Decimal('0'):
+        if quantity is not None and quantity < Decimal('0'):
             raise serializers.ValidationError(
-                {'certified_amount_etb': 'Certified amount cannot be negative.'}
+                {'quantity_this_period': 'Quantity cannot be negative.'}
             )
 
         if boq_item and ipc:
@@ -629,18 +619,18 @@ class IPCLineItemSerializer(serializers.ModelSerializer):
                     'ipc': 'This IPC does not belong to the same contract as the BOQ item.'
                 })
 
-        if boq_item and certified > Decimal('0'):
+        if boq_item and quantity:
             existing = (
                 boq_item.ipc_line_items
                 .exclude(pk=self.instance.pk if self.instance else None)
-                .aggregate(total=Sum('certified_amount_etb'))['total'] or Decimal('0')
+                .aggregate(total=Sum('quantity_this_period'))['total'] or Decimal('0')
             )
-            total = existing + certified
-            if boq_item.total_price_etb and total > boq_item.total_price_etb:
+            total = existing + quantity
+            if total > boq_item.quantity:
                 raise serializers.ValidationError({
-                    'certified_amount_etb': (
-                        f'Cumulative certified ({total:,.2f} ETB) would exceed '
-                        f'the BOQ item total price ({boq_item.total_price_etb:,.2f} ETB).'
+                    'quantity_this_period': (
+                        f'Cumulative quantity ({total}) would exceed '
+                        f'the BOQ quantity ({boq_item.quantity}).'
                     )
                 })
         return attrs

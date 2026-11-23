@@ -7,13 +7,17 @@ References projects (Contract.project) and accounts (contractor/
 consultant orgs).
 """
 
+import re
 import uuid
 from decimal import Decimal
-from django.core.validators import FileExtensionValidator
+from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator, MinValueValidator
 from django.db import models
 
 from projects.models import Project
 from accounts.models import Organization, OrganizationType, User
+from contracts.services.boq_weights import recompute_weights
+from contracts.services.money import money
 
 
 # Allowed file types for uploaded claim letters
@@ -69,6 +73,11 @@ class Contract(models.Model):
 
     current_status = models.CharField(max_length=20, choices=ContractStatus.choices, default=ContractStatus.ACTIVE)
 
+    boq_locked_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text='Set when the imported BOQ is confirmed; the BOQ is then locked.'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -108,11 +117,8 @@ class Contract(models.Model):
         record reflects measured contract detail rather than a loose
         manual estimate.
         """
-        items = list(self.boq_items.all())
-        physical_pct = (
-            sum((i.physical_progress_pct for i in items), Decimal('0'))
-            if items else None
-        )
+        from .services.boq_progress import physical_progress
+        physical_pct = physical_progress(self, as_of=record_date)['physical_pct']
 
         completion = self.revised_completion_date or self.original_completion_date
         total_days = None
@@ -172,24 +178,64 @@ class ExtensionOfTime(models.Model):
         return f"{self.contract.contract_number} — {self.eot_number}"
 
 
+class BOQStatus(models.TextChoices):
+    PENDING = 'pending', 'BOQ pending'
+    COMPLETE = 'complete', 'BOQ complete'
+    MISMATCH = 'mismatch', 'BOQ does not match'
+
+
+def ipc_number_to_sequence(ipc_number):
+    """First number in an IPC number ('IPC10' -> 10), or None if it has none."""
+    match = re.search(r'\d+', ipc_number or '')
+    return int(match.group()) if match else None
+
+
 class IPC(models.Model):
-    """Interim Payment Certificate — one row per certificate/event, not a running total."""
+    """
+    Interim Payment Certificate — one row per certificate/event, not a running total.
+    certified_amount is this IPC's own gross value of work (no VAT, before advance
+    recovery and retention); the cumulative amount is always calculated.
+    """
     ipc_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name='ipcs')
     ipc_number = models.CharField(max_length=20)
+    sequence = models.PositiveIntegerField(
+        default=0,
+        help_text='Numeric order of the IPC within the contract (text order puts IPC10 before IPC2).'
+    )
     ipc_date = models.DateField(null=True, blank=True)
     certified_amount = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     paid_amount = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     retention_amount = models.DecimalField(max_digits=16, decimal_places=2, default=0)
     advance_deduction = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    boq_status = models.CharField(
+        max_length=10, choices=BOQStatus.choices, default=BOQStatus.PENDING,
+        help_text='Whether the per-line BOQ breakdown has been filled and matches certified_amount.'
+    )
+    boq_difference = models.DecimalField(
+        max_digits=16, decimal_places=2, null=True, blank=True,
+        help_text='BOQ lines total minus certified_amount (positive = BOQ is higher).'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = ('contract', 'ipc_number')
-        ordering = ['contract', 'ipc_number']
+        ordering = ['contract', 'sequence', 'created_at']
 
     def __str__(self):
         return f"{self.contract.contract_number} — {self.ipc_number}"
+
+    def save(self, *args, **kwargs):
+        if not self.sequence:
+            number = ipc_number_to_sequence(self.ipc_number)
+            if number is None:
+                last = IPC.objects.filter(contract_id=self.contract_id).aggregate(m=models.Max('sequence'))['m']
+                number = (last or 0) + 1
+            self.sequence = number
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = list(update_fields) + ['sequence']
+        super().save(*args, **kwargs)
 
 
 class ClaimStatus(models.TextChoices):
@@ -236,21 +282,31 @@ class BOQSection(models.Model):
     )
     code = models.CharField(max_length=30)
     title = models.CharField(max_length=255)
+    sort_order = models.PositiveIntegerField(
+        default=0, help_text='Position in the BOQ (text order puts 1.1.10 before 1.1.2).'
+    )
 
     class Meta:
         unique_together = ('contract', 'code')
-        ordering = ['code']
+        ordering = ['sort_order', 'code']
 
     def __str__(self):
         return f"{self.contract.contract_number} — {self.code}: {self.title}"
 
+    def save(self, *args, **kwargs):
+        if not self.sort_order:
+            last = BOQSection.objects.filter(contract_id=self.contract_id).aggregate(m=models.Max('sort_order'))['m']
+            self.sort_order = (last or 0) + 1
+        super().save(*args, **kwargs)
+
 
 class BOQItem(models.Model):
     """
-    One line in the Bill of Quantities.  total_price_etb is entered by the
-    user (lump-sum items may differ from quantity × unit_rate).
-    weight_pct is contract-global: all items on the same contract must sum
-    to exactly 100 (enforced by the serializer — ≤ 100 on each save).
+    One line in the Bill of Quantities.  total_price_etb is always
+    quantity × unit_rate (calculated on save, rounded half-up to 2 decimals).
+    weight_pct is computed by the system (line amount / total of all lines on
+    the contract, 4 decimals, adjusted so all items sum to exactly 100) and is
+    recomputed whenever a line is saved or deleted.
     """
     item_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     section = models.ForeignKey(BOQSection, on_delete=models.CASCADE, related_name='items')
@@ -262,19 +318,41 @@ class BOQItem(models.Model):
     unit_rate_etb = models.DecimalField(max_digits=16, decimal_places=2)
     total_price_etb = models.DecimalField(
         max_digits=18, decimal_places=2,
-        help_text='Enter freely; need not equal quantity × unit_rate.'
+        help_text='Calculated: quantity × unit_rate, rounded half-up to 2 decimals.'
     )
     weight_pct = models.DecimalField(
-        max_digits=7, decimal_places=4,
-        help_text='This item\'s weight as a percentage of the whole contract (all items sum to 100).'
+        max_digits=7, decimal_places=4, default=Decimal('0'),
+        help_text='Calculated: this item\'s weight as a percentage of the whole contract (all items sum to 100).'
+    )
+    sort_order = models.PositiveIntegerField(
+        default=0, help_text='Position in the BOQ (text order puts 1.1.10 before 1.1.2).'
     )
 
     class Meta:
         unique_together = ('contract', 'item_no')
-        ordering = ['item_no']
+        ordering = ['sort_order', 'item_no']
 
     def __str__(self):
         return f"{self.contract.contract_number} — {self.item_no}"
+
+    def save(self, *args, **kwargs):
+        if not self.sort_order:
+            last = BOQItem.objects.filter(contract_id=self.contract_id).aggregate(m=models.Max('sort_order'))['m']
+            self.sort_order = (last or 0) + 1
+        self.total_price_etb = money(Decimal(str(self.quantity)) * Decimal(str(self.unit_rate_etb)))
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None and {'quantity', 'unit_rate_etb'} & set(update_fields):
+            kwargs['update_fields'] = list(set(update_fields) | {'total_price_etb'})
+        super().save(*args, **kwargs)
+        if update_fields is None or 'total_price_etb' in kwargs.get('update_fields', ()):
+            recompute_weights(self.contract_id)
+            self.weight_pct = type(self).objects.filter(pk=self.pk).values_list('weight_pct', flat=True).get()
+
+    def delete(self, *args, **kwargs):
+        contract_id = self.contract_id
+        result = super().delete(*args, **kwargs)
+        recompute_weights(contract_id)
+        return result
 
     @property
     def cumulative_qty_completed(self):
@@ -289,7 +367,8 @@ class BOQItem(models.Model):
 
     @property
     def physical_progress_pct(self):
-        return round(self.qty_completion_pct * self.weight_pct / 100, 4)
+        completion = min(self.qty_completion_pct, Decimal('100'))
+        return round(completion * self.weight_pct / 100, 4)
 
     @property
     def cumulative_certified_etb(self):
@@ -312,7 +391,14 @@ class PhysicalProgress(models.Model):
     progress_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     boq_item = models.ForeignKey(BOQItem, on_delete=models.CASCADE, related_name='physical_progress')
     record_date = models.DateField()
-    actual_qty_completed = models.DecimalField(max_digits=14, decimal_places=4)
+    actual_qty_completed = models.DecimalField(
+        max_digits=14, decimal_places=4, validators=[MinValueValidator(Decimal('0'))],
+        help_text='Cumulative quantity completed to this date (never lower than an earlier record).'
+    )
+    exceeds_contract_qty = models.BooleanField(
+        default=False,
+        help_text='Set when the cumulative quantity is above the BOQ quantity; progress is capped at 100% and the line needs review.'
+    )
     recorded_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='physical_progress_records'
@@ -326,6 +412,41 @@ class PhysicalProgress(models.Model):
     def __str__(self):
         return f"{self.boq_item} — {self.record_date}"
 
+    def cumulative_error(self):
+        """Message if this cumulative quantity is lower than an earlier record or higher than a later one."""
+        qty = self.actual_qty_completed
+        if qty is None or self.record_date is None:
+            return None
+        others = PhysicalProgress.objects.filter(boq_item_id=self.boq_item_id).exclude(pk=self.pk)
+        previous = others.filter(record_date__lt=self.record_date).order_by('-record_date').first()
+        following = others.filter(record_date__gt=self.record_date).order_by('record_date').first()
+        if previous and qty < previous.actual_qty_completed:
+            return (
+                f'Cumulative quantity ({qty}) cannot be lower than the {previous.actual_qty_completed} '
+                f'already recorded on {previous.record_date}.'
+            )
+        if following and qty > following.actual_qty_completed:
+            return (
+                f'Cumulative quantity ({qty}) cannot be higher than the {following.actual_qty_completed} '
+                f'recorded later on {following.record_date}.'
+            )
+        return None
+
+    def clean(self):
+        error = self.cumulative_error()
+        if error:
+            raise ValidationError({'actual_qty_completed': error})
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        self.exceeds_contract_qty = bool(
+            self.boq_item.quantity and self.actual_qty_completed > self.boq_item.quantity
+        )
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None:
+            kwargs['update_fields'] = list(set(update_fields) | {'exceeds_contract_qty'})
+        super().save(*args, **kwargs)
+
     @property
     def qty_completion_pct(self):
         qty = self.boq_item.quantity
@@ -335,27 +456,50 @@ class PhysicalProgress(models.Model):
 
     @property
     def physical_progress_pct(self):
-        return round(self.qty_completion_pct * self.boq_item.weight_pct / 100, 4)
+        completion = min(self.qty_completion_pct, Decimal('100'))
+        return round(completion * self.boq_item.weight_pct / 100, 4)
 
 
 class IPCLineItem(models.Model):
     """
-    One certified-amount entry per BOQ item per IPC round.
+    One entry per BOQ item per IPC: the quantity done in that IPC period.
+    certified_amount_etb is calculated (quantity_this_period × unit rate).
+    Rows created before this change have no quantity and keep their old typed
+    amount; their IPC stays 'BOQ pending' until the breakdown is filled in.
     Cumulative financial progress = Σ certified_amount_etb / total_price_etb × 100.
     """
     line_item_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     boq_item = models.ForeignKey(BOQItem, on_delete=models.CASCADE, related_name='ipc_line_items')
     ipc = models.ForeignKey(IPC, on_delete=models.CASCADE, related_name='line_items')
+    quantity_this_period = models.DecimalField(
+        max_digits=14, decimal_places=4, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0'))],
+        help_text='Quantity done in this IPC period. Empty on legacy rows.'
+    )
     certified_amount_etb = models.DecimalField(max_digits=16, decimal_places=2, default=0)
+    recorded_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='ipc_line_items_recorded'
+    )
     remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = ('boq_item', 'ipc')
-        ordering = ['ipc__ipc_number']
+        ordering = ['ipc__sequence']
 
     def __str__(self):
         return f"{self.boq_item} — IPC {self.ipc.ipc_number}"
+
+    def save(self, *args, **kwargs):
+        if self.quantity_this_period is not None:
+            self.certified_amount_etb = money(
+                Decimal(str(self.quantity_this_period)) * Decimal(str(self.boq_item.unit_rate_etb))
+            )
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = list(set(update_fields) | {'certified_amount_etb'})
+        super().save(*args, **kwargs)
 
     @property
     def financial_progress_pct(self):
@@ -363,3 +507,46 @@ class IPCLineItem(models.Model):
         if not price:
             return Decimal('0')
         return round(self.certified_amount_etb / price * 100, 4)
+
+
+class BOQImportLog(models.Model):
+    """One row per confirmed BOQ import (file name, user, date, total)."""
+    log_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name='boq_import_logs')
+    file_name = models.CharField(max_length=255)
+    imported_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='boq_imports'
+    )
+    imported_at = models.DateTimeField(auto_now_add=True)
+    boq_total = models.DecimalField(max_digits=18, decimal_places=2)
+    section_count = models.PositiveIntegerField(default=0)
+    item_count = models.PositiveIntegerField(default=0)
+    replaced_existing = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-imported_at']
+
+    def __str__(self):
+        return f"{self.contract.contract_number} — {self.file_name} ({self.imported_at:%Y-%m-%d})"
+
+
+class IPCBreakdownRevision(models.Model):
+    """
+    History of changes to a filled IPC BOQ breakdown. A reason is required
+    when an admin edits the breakdown of an IPC that already has a payment.
+    """
+    revision_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ipc = models.ForeignKey(IPC, on_delete=models.CASCADE, related_name='breakdown_revisions')
+    edited_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='ipc_breakdown_revisions'
+    )
+    edited_at = models.DateTimeField(auto_now_add=True)
+    reason = models.TextField(blank=True)
+    total_before = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    total_after = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        ordering = ['-edited_at']
+
+    def __str__(self):
+        return f"{self.ipc} — edited {self.edited_at:%Y-%m-%d}"
