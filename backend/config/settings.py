@@ -10,9 +10,10 @@ SECRET_KEY = env('SECRET_KEY')
 DEBUG = env.bool('DEBUG', default=False)
 ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
-# Point GeoDjango at the GDAL/GEOS DLLs installed alongside PostGIS
-GDAL_LIBRARY_PATH = r'C:\Program Files\PostgreSQL\17\bin\libgdal-35.dll'
-GEOS_LIBRARY_PATH = r'C:\Program Files\PostgreSQL\17\bin\libgeos_c.dll'
+# Point GeoDjango at the GDAL/GEOS DLLs installed alongside PostGIS.
+# Override in .env when PostgreSQL is installed elsewhere (defaults: PostgreSQL 17).
+GDAL_LIBRARY_PATH = env('GDAL_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgdal-35.dll')
+GEOS_LIBRARY_PATH = env('GEOS_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgeos_c.dll')
 
 INSTALLED_APPS = [
     'django.contrib.admin',
