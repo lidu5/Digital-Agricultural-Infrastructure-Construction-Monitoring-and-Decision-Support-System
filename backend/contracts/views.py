@@ -228,6 +228,25 @@ class IPCViewSet(ContractChildViewSet):
     queryset = IPC.objects.all()
     serializer_class = IPCSerializer
 
+    @action(detail=True, methods=['get', 'put'], url_path='boq-breakdown')
+    def boq_breakdown(self, request, pk=None):
+        """
+        Per-BOQ-line quantity breakdown behind this IPC.
+        GET returns every line plus totals/verdict/warnings.
+        PUT saves quantity_this_period lines atomically (edit rules apply).
+        """
+        from .services import ipc_breakdown as breakdown
+        ipc = self.get_object()
+        if request.method == 'GET':
+            return Response(breakdown.breakdown_payload(ipc))
+        result = breakdown.save_breakdown(
+            ipc,
+            lines_payload=request.data.get('lines', []),
+            user=request.user,
+            reason=request.data.get('reason', ''),
+        )
+        return Response(result)
+
 
 class ClaimViewSet(ContractChildViewSet):
     queryset = Claim.objects.all()

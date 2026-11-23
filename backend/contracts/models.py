@@ -236,6 +236,9 @@ class IPC(models.Model):
             if update_fields is not None:
                 kwargs['update_fields'] = list(update_fields) + ['sequence']
         super().save(*args, **kwargs)
+        # certified_amount (or a create with lines already present) changes the verdict
+        from .services.ipc_breakdown import refresh_boq_status
+        refresh_boq_status(self)
 
 
 class ClaimStatus(models.TextChoices):

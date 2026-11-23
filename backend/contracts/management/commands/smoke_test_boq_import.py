@@ -169,3 +169,55 @@ class Command(BaseCommand):
         self.stdout.write(f'       second confirm (replace=true): HTTP {second.status_code} — {detail_2}')
         report('f. second import blocked (BOQ locked by physical progress)',
                blocked_1 and blocked_2)
+
+        # ---- (g) IPC BOQ breakdown ----------------------------------------
+        from contracts.models import IPC
+        from contracts.services.money import money
+        item.refresh_from_db()
+        first_amount = money(item.quantity / 2 * item.unit_rate_etb)
+        ipc = IPC.objects.create(
+            contract=contract, ipc_number='IPC1', certified_amount=first_amount)
+        breakdown_url = f'/api/contracts/ipcs/{ipc.pk}/boq-breakdown/'
+
+        pending = client.get(breakdown_url)
+        pending_data = getattr(pending, 'data', {}) or {}
+        ok = (pending.status_code == 200 and pending_data.get('verdict') == 'pending'
+              and len(pending_data.get('lines', [])) == 125)
+        report('g. boq-breakdown lists all 125 lines, verdict pending', ok,
+               f'HTTP {pending.status_code}, lines={len(pending_data.get("lines", []))}')
+
+        # match: half of the measured line -> line total == certified_amount
+        match = client.put(breakdown_url, {
+            'lines': [{'boq_item': str(item.pk), 'quantity_this_period': str(item.quantity / 2)}],
+        }, format='json')
+        match_data = getattr(match, 'data', {}) or {}
+        ipc.refresh_from_db()
+        ok = (match.status_code == 200 and match_data.get('verdict') == 'green'
+              and ipc.boq_status == 'complete' and ipc.boq_difference == Decimal('0.00'))
+        report('g. breakdown match -> green, boq_status complete', ok,
+               f'HTTP {match.status_code}, diff={match_data.get("difference")}')
+
+        # mismatch: change certified_amount -> status recomputes, lines unreconciled
+        ipc.certified_amount = first_amount + Decimal('500')
+        ipc.save()
+        mismatched = client.get(breakdown_url)
+        mismatched_data = getattr(mismatched, 'data', {}) or {}
+        line_after = next(l for l in mismatched_data.get('lines', [])
+                          if l['item_no'] == item.item_no)
+        ok = (ipc.boq_status == 'mismatch' and mismatched_data.get('verdict') == 'warning'
+              and line_after.get('unreconciled') is True)
+        report('g. certified_amount change -> mismatch + unreconciled line', ok,
+               f'status={ipc.boq_status}, diff={ipc.boq_difference}')
+
+        # cap violation: cumulative (incl. physical-progress-independent later IPCs)
+        # half done already; requesting more than the remaining headroom is refused
+        remaining_headroom = item.quantity - item.quantity / 2
+        over_put = client.put(breakdown_url, {
+            'lines': [{'boq_item': str(item.pk),
+                       'quantity_this_period': str(remaining_headroom + Decimal('1'))}],
+        }, format='json')
+        over_data = getattr(over_put, 'data', {}) or {}
+        ok = (over_put.status_code == 400
+              and any(v['item_no'] == item.item_no for v in over_data.get('lines', [])))
+        report('g. over-quantity IPC line rejected with offending lines listed', ok,
+               f'HTTP {over_put.status_code}, violations={len(over_data.get("lines", []))}')
