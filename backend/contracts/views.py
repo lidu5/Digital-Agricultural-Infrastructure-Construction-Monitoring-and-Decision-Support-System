@@ -1,6 +1,7 @@
 import logging
 from decimal import Decimal
 
+from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404, render
 from django.utils.dateparse import parse_date
 from rest_framework import permissions, status, viewsets
@@ -178,7 +179,13 @@ class ContractViewSet(AuditLogMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        qs = Contract.objects.select_related('project', 'contractor_org').all()
+        qs = (
+            Contract.objects
+            .select_related('project', 'contractor_org', 'consultant_org')
+            .prefetch_related('variation_orders', 'extensions_of_time', 'ipcs', 'claims')
+            .annotate(_has_boq=Exists(BOQItem.objects.filter(contract=OuterRef('pk'))))
+            .all()
+        )
 
         project_id = self.request.query_params.get('project')
         if project_id:
@@ -190,6 +197,24 @@ class ContractViewSet(AuditLogMixin, viewsets.ModelViewSet):
         
         # Admins and national viewers see all contracts
         return qs
+
+    def list(self, request, *args, **kwargs):
+        # One grouped query gives every contract its physical % so the list
+        # serializer doesn't run 2 queries per contract. Same evaluated rows
+        # feed the map and the serializer (no double fetch).
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        rows = page if page is not None else queryset
+        self._physical_pct_map = boq_progress.physical_progress_bulk(list(rows))
+        serializer = self.get_serializer(rows, many=True)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context['physical_pct_map'] = getattr(self, '_physical_pct_map', None)
+        return context
 
 
 class ContractChildViewSet(AuditLogMixin, viewsets.ModelViewSet):

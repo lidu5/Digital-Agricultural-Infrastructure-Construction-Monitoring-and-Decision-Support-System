@@ -20,8 +20,10 @@ Financial progress
 """
 from decimal import Decimal, ROUND_HALF_UP
 
-from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import (
+    Case, DecimalField, ExpressionWrapper, F, OuterRef, Subquery, Sum, Value, When,
+)
+from django.db.models.functions import Coalesce, Least
 
 ZERO = Decimal('0')
 ONE = Decimal('1')
@@ -112,11 +114,58 @@ def physical_progress(contract, as_of=None):
     }
 
 
+def physical_progress_bulk(contracts, as_of=None):
+    """
+    {contract_id: physical_pct} for a whole list of contracts in ONE grouped
+    query — used by the contract list endpoint so 20 contracts don't cost 40
+    queries. Contracts without BOQ items map to None.
+    """
+    from contracts.models import BOQItem, PhysicalProgress
+
+    contracts = list(contracts)
+    ids = [c.pk for c in contracts]
+    if not ids:
+        return {}
+
+    quantity_field = DecimalField(max_digits=14, decimal_places=4)
+    readings = PhysicalProgress.objects.filter(boq_item=OuterRef('pk'))
+    if as_of is not None:
+        readings = readings.filter(record_date__lte=as_of)
+    latest_qty = readings.order_by('-record_date', '-created_at').values('actual_qty_completed')[:1]
+
+    rows = (
+        BOQItem.objects.filter(contract_id__in=ids)
+        .annotate(cum_qty=Coalesce(Subquery(latest_qty, output_field=quantity_field),
+                                   Value(ZERO), output_field=quantity_field))
+        .annotate(contribution=ExpressionWrapper(
+            Case(
+                When(quantity__gt=0,
+                     then=Least(F('cum_qty') / F('quantity'), Value(ONE)) * F('weight_pct')),
+                default=Value(ZERO),
+            ),
+            output_field=DecimalField(max_digits=12, decimal_places=6),
+        ))
+        .values('contract_id')
+        .annotate(points=Sum('contribution'))
+    )
+    points = {row['contract_id']: Decimal(str(row['points'])) for row in rows}
+    return {
+        c.pk: _round(min(points[c.pk], HUNDRED), PCT4) if c.pk in points else None
+        for c in contracts
+    }
+
+
 def financial_progress(contract, as_of=None):
     certificates = contract.ipcs.all()
     if as_of is not None:
-        certificates = certificates.filter(ipc_date__lte=as_of)
-    certified = certificates.aggregate(total=Sum('certified_amount'))['total'] or ZERO
+        certified = sum(
+            (c.certified_amount or ZERO) for c in certificates
+            if c.ipc_date and c.ipc_date <= as_of
+        ) or ZERO
+    elif 'ipcs' in getattr(contract, '_prefetched_objects_cache', {}):
+        certified = sum((c.certified_amount or ZERO) for c in certificates) or ZERO
+    else:
+        certified = certificates.aggregate(total=Sum('certified_amount'))['total'] or ZERO
     amount = contract.contract_amount or ZERO
     raw = certified / amount * HUNDRED if amount else None
     return {
@@ -125,7 +174,7 @@ def financial_progress(contract, as_of=None):
         'financial_pct': _round(min(raw, HUNDRED), PCT2) if raw is not None else None,
         'exceeds_contract_amount': raw is not None and raw > HUNDRED,
         'excluded_variation_orders': contract.approved_vo_total(),
-    }
+    }  # approved_vo_total is prefetch-aware — free on the contract list
 
 
 def contract_boq_progress(contract, as_of=None):

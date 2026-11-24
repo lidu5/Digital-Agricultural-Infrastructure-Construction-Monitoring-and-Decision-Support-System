@@ -90,10 +90,18 @@ class Contract(models.Model):
 
     @property
     def advance_payment_recovered(self):
+        if 'ipcs' in getattr(self, '_prefetched_objects_cache', {}):
+            return sum((ipc.advance_deduction or Decimal('0')) for ipc in self.ipcs.all()) or Decimal('0')
         result = self.ipcs.aggregate(total=models.Sum('advance_deduction'))['total']
         return result or Decimal('0')
 
     def approved_vo_total(self, exclude_vo=None):
+        cache = getattr(self, '_prefetched_objects_cache', {})
+        if 'variation_orders' in cache:
+            return sum(
+                vo.value for vo in self.variation_orders.all()
+                if vo.approved_date is not None and vo.pk != exclude_vo
+            ) or Decimal('0')
         qs = self.variation_orders.filter(approved_date__isnull=False)
         if exclude_vo is not None:
             qs = qs.exclude(pk=exclude_vo)
@@ -103,6 +111,9 @@ class Contract(models.Model):
         return (self.contract_amount or Decimal('0')) + self.approved_vo_total()
 
     def certified_total(self, exclude_ipc=None):
+        cache = getattr(self, '_prefetched_objects_cache', {})
+        if 'ipcs' in cache and exclude_ipc is None:
+            return sum((ipc.certified_amount or Decimal('0')) for ipc in self.ipcs.all()) or Decimal('0')
         qs = self.ipcs.all()
         if exclude_ipc is not None:
             qs = qs.exclude(pk=exclude_ipc)

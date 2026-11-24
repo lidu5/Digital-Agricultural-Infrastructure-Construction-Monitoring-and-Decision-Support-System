@@ -308,17 +308,28 @@ class ContractSerializer(serializers.ModelSerializer):
         return self._financial(obj)['excluded_variation_orders']
 
     def get_ipcs_boq_pending_count(self, obj):
+        if 'ipcs' in getattr(obj, '_prefetched_objects_cache', {}):
+            return sum(1 for ipc in obj.ipcs.all() if ipc.boq_status == 'pending')
         return obj.ipcs.filter(boq_status='pending').count()
 
     def get_ipcs_boq_mismatch_count(self, obj):
+        if 'ipcs' in getattr(obj, '_prefetched_objects_cache', {}):
+            return sum(1 for ipc in obj.ipcs.all() if ipc.boq_status == 'mismatch')
         return obj.ipcs.filter(boq_status='mismatch').count()
 
     def get_physical_progress_pct(self, obj):
         """Sum of each BOQ item's weighted physical contribution (items' weights total 100%)."""
-        pct = physical_progress(obj)['physical_pct']
+        bulk = self.context.get('physical_pct_map') if self.context else None
+        if bulk is not None:
+            pct = bulk.get(obj.pk)
+        else:
+            pct = physical_progress(obj)['physical_pct']
         return round(pct, 2) if pct is not None else Decimal('0')
 
     def get_has_boq_items(self, obj):
+        annotated = getattr(obj, '_has_boq', None)
+        if annotated is not None:
+            return annotated
         return obj.boq_items.exists()
 
     # Contract lifecycle information
