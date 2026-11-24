@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Pencil, Trash2, ChevronRight, ChevronDown, X } from 'lucide-react'
+import { Plus, Pencil, Trash2, ChevronRight, ChevronDown, X, Lock } from 'lucide-react'
 import api from '../../api'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
@@ -369,7 +369,10 @@ function ItemRow({ item, depth, canEdit, onEdit, onDelete }) {
 }
 
 // ─── Main BOQTab component ─────────────────────────────────────────────────
-export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
+export default function BOQTab({ contractId, contract, canEdit, onAddPhysicalProgress }) {
+  const lockedAt = contract?.boq_locked_at
+  const boqLocked = !!lockedAt
+  const canEditBoq = canEdit && !boqLocked
   const [sections, setSections] = useState([])
   const [allSections, setAllSections] = useState([])
   const [totalWeight, setTotalWeight] = useState(0)
@@ -442,24 +445,32 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
             {!weightOk && ` (${remaining > 0 ? remaining + '% remaining' : Math.abs(remaining) + '% over'})`}
           </span>
         </div>
-        {canEdit && (
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => { setEditingSection(null); setShowSectionForm(true) }}>
-              <Plus className="w-4 h-4 mr-1" />
-              Add Section
-            </Button>
-            <Button size="sm" onClick={() => { setEditingItem(null); setPreselectSection(null); setShowItemForm(true) }}>
-              <Plus className="w-4 h-4 mr-1" />
-              Add Item
-            </Button>
-            {onAddPhysicalProgress && (
-              <Button size="sm" variant="secondary" onClick={onAddPhysicalProgress}>
+        <div className="flex gap-2 items-center">
+          {boqLocked && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              <Lock className="w-3 h-3" />
+              BOQ locked {new Date(lockedAt).toLocaleDateString()}
+            </span>
+          )}
+          {canEditBoq && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => { setEditingSection(null); setShowSectionForm(true) }}>
                 <Plus className="w-4 h-4 mr-1" />
-                Record Progress
+                Add Section
               </Button>
-            )}
-          </div>
-        )}
+              <Button size="sm" onClick={() => { setEditingItem(null); setPreselectSection(null); setShowItemForm(true) }}>
+                <Plus className="w-4 h-4 mr-1" />
+                Add Item
+              </Button>
+            </>
+          )}
+          {canEdit && onAddPhysicalProgress && (
+            <Button size="sm" variant="secondary" onClick={onAddPhysicalProgress}>
+              <Plus className="w-4 h-4 mr-1" />
+              Record Progress
+            </Button>
+          )}
+        </div>
       </div>
 
       {sections.length === 0 ? (
@@ -482,7 +493,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
                   <TableHead className="text-right w-32">Total Price</TableHead>
                   <TableHead className="text-center w-36">Physical %</TableHead>
                   <TableHead className="text-center w-36">Financial %</TableHead>
-                  {canEdit && <TableHead className="w-24" />}
+                  {canEditBoq && <TableHead className="w-24" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -491,7 +502,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
                     key={section.section_id}
                     section={section}
                     depth={0}
-                    canEdit={canEdit}
+                    canEdit={canEditBoq}
                     onEditSection={(s) => { setEditingSection(s); setShowSectionForm(true) }}
                     onDeleteSection={handleDeleteSection}
                     onEditItem={(i) => { setEditingItem(i); setPreselectSection(null); setShowItemForm(true) }}

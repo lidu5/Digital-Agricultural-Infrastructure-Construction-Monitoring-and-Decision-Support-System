@@ -559,6 +559,15 @@ class ImportApiTests(TestCase):
         self.client.force_authenticate(self.own_manager)
         self.assertEqual(self.client.post(self.url('preview'), self.upload(), format='multipart').status_code, 200)
 
+    def test_regional_manager_from_another_region_is_denied_on_both_endpoints(self):
+        # Region-scoped queryset: the contract is invisible to a manager from
+        # another region, so both import endpoints return 404 (not 403 — the
+        # object's existence is not leaked to them).
+        self.client.force_authenticate(self.other_manager)
+        for action in ('preview', 'confirm'):
+            response = self.client.post(self.url(action), self.upload(), format='multipart')
+            self.assertEqual(response.status_code, 404, f'{action} should be denied')
+
     def test_imported_boq_is_locked_against_item_by_item_edits(self):
         self.client.force_authenticate(self.admin)
         self.client.post(self.url('confirm'), self.upload(), format='multipart')

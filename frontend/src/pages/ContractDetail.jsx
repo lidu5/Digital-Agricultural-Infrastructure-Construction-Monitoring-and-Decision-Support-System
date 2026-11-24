@@ -13,6 +13,7 @@ import ExtensionOfTimeForm from '../components/contracts/ExtensionOfTimeForm'
 import IPCForm from '../components/contracts/IPCForm'
 import ClaimForm from '../components/contracts/ClaimForm'
 import BOQTab from '../components/contracts/BOQTab'
+import BOQImportPanel from '../components/contracts/BOQImportPanel'
 import PhysicalProgressForm from '../components/contracts/PhysicalProgressForm'
 import FinancialProgressForm from '../components/contracts/FinancialProgressForm'
 import IPCBreakdownForm from '../components/contracts/IPCBreakdownForm'
@@ -684,9 +685,16 @@ export default function ContractDetail() {
 
       {activeTab === 'boq' && (
         <>
+          {canEdit && (
+            <BOQImportPanel
+              contract={contract}
+              onImported={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
+            />
+          )}
           <BOQTab
             key={boqRefreshKey}
             contractId={id}
+            contract={contract}
             canEdit={canEdit}
             onAddPhysicalProgress={() => {
               setPreselectPhysicalItem(null)
