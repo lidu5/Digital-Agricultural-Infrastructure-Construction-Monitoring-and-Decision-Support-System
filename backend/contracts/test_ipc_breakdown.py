@@ -162,6 +162,25 @@ class PutBreakdownTests(IPCBreakdownBase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(IPCLineItem.objects.filter(ipc=self.ipc1).exists())
 
+    def test_boq_rows_are_locked_during_save(self):
+        # select_for_update() is invoked inside the save transaction so two
+        # simultaneous saves cannot together exceed a BOQ quantity.
+        from unittest.mock import patch
+        from django.db.models import QuerySet
+        calls = []
+        original = QuerySet.select_for_update
+
+        def spy(self, *args, **kwargs):
+            calls.append(True)
+            return original(self, *args, **kwargs)
+
+        with patch.object(QuerySet, 'select_for_update', spy):
+            response = self.put_lines(self.ipc1, [
+                {'boq_item': str(self.items['1.1'].pk), 'quantity_this_period': '45'},
+            ])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(calls)
+
 
 class EditRuleTests(IPCBreakdownBase):
     def fill(self, ipc=None):
@@ -191,11 +210,16 @@ class EditRuleTests(IPCBreakdownBase):
         ], reason='fix', user=viewer)
         self.assertEqual(response.status_code, 403)
 
-        # admin without reason -> 400
+        # admin without reason -> clear 400, nothing saved
         response = self.put_lines(self.ipc1, [
             {'boq_item': str(self.items['1.1'].pk), 'quantity_this_period': '40'},
         ], user=self.user)
         self.assertEqual(response.status_code, 400)
+        self.assertIn('reason', response.data)
+        self.assertIn('required when editing a paid IPC', str(response.data['reason']))
+        row = IPCLineItem.objects.get(ipc=self.ipc1, boq_item=self.items['1.1'])
+        self.assertEqual(row.quantity_this_period, D('45'))
+        self.assertFalse(IPCBreakdownRevision.objects.filter(ipc=self.ipc1).exists())
 
         # admin with reason -> 200, revision stored
         response = self.put_lines(self.ipc1, [

@@ -141,13 +141,16 @@ class Project(models.Model):
 
         Physical % is weighted by contract current value so a bigger
         contract counts more; financial % is total certified / total
-        current value. Returns Decimal-or-None per key so callers can
-        fall back to reported ProgressRecord data.
+        contract_amount (ex-VAT, variations excluded), capped at 100
+        and flagged when exceeded. Returns Decimal-or-None per key so
+        callers can fall back to reported ProgressRecord data.
         """
         from contracts.services.boq_progress import physical_progress
 
         total_value = Decimal('0')
+        total_amount = Decimal('0')
         total_certified = Decimal('0')
+        total_variations = Decimal('0')
         weighted_phys = Decimal('0')
         has_measured_phys = False
         starts, ends = [], []
@@ -159,7 +162,9 @@ class Project(models.Model):
                 ends.append(end)
             value = c.current_value() or Decimal('0')
             total_value += value
+            total_amount += c.contract_amount or Decimal('0')
             total_certified += c.certified_total() or Decimal('0')
+            total_variations += c.approved_vo_total()
             phys = physical_progress(c, as_of=as_of)['physical_pct']
             if phys is not None:
                 has_measured_phys = True
@@ -173,16 +178,22 @@ class Project(models.Model):
                 elapsed = (today - min(starts)).days
                 time_pct = Decimal(str(round(min(max(elapsed, 0) / total_days * 100, 100), 2)))
 
+        financial = None
+        financial_exceeded = False
+        if total_amount:
+            raw_financial = total_certified / total_amount * 100
+            financial = round(min(raw_financial, Decimal('100')), 2)
+            financial_exceeded = raw_financial > 100
+
         return {
             'time': time_pct,
             'physical': (
                 round(weighted_phys / total_value, 2)
                 if has_measured_phys and total_value else None
             ),
-            'financial': (
-                round(total_certified / total_value * 100, 2)
-                if total_value else None
-            ),
+            'financial': financial,
+            'financial_exceeded': financial_exceeded,
+            'approved_variation_orders_total': total_variations,
         }
 
 

@@ -108,7 +108,10 @@ export default function ContractDetail() {
   const contractValue = parseFloat(contract.revised_contract_amount || contract.contract_amount || 0)
   const remainingToCertify = contractValue - totalCertified
   const advanceBalance = parseFloat(contract.advance_payment_amount || 0) - totalAdvanceDeduction
-  const financialProgressPct = contractValue > 0 ? Math.min((totalCertified / contractValue) * 100, 100) : parseFloat(contract.financial_progress_pct || 0)
+  const contractAmount = parseFloat(contract.contract_amount || 0)
+  const approvedVoTotal = parseFloat(contract.approved_variation_orders_total || 0)
+  const financialProgressPct = contractAmount > 0 ? Math.min((totalCertified / contractAmount) * 100, 100) : parseFloat(contract.financial_progress_pct || 0)
+  const financialExceeded = contractAmount > 0 && totalCertified > contractAmount
 
   const etb = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'ETB', minimumFractionDigits: 0 }).format(n)
   const Row = ({ label, value, plain, valueClass = 'text-slate-900' }) => (
@@ -295,7 +298,11 @@ export default function ContractDetail() {
                 <div className="w-full bg-slate-200 rounded-full h-2.5">
                   <div className="bg-blue-500 h-2.5 rounded-full transition-all" style={{ width: `${financialProgressPct}%` }} />
                 </div>
-                <p className="text-xs text-slate-400 mt-1">Σ IPC certified ÷ {contract.revised_contract_amount ? 'revised ' : ''}contract value (includes approved variation orders)</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Σ IPC certified ÷ contract amount — variations not included
+                  {approvedVoTotal > 0 && <span className="block">Approved variations total: {etb(approvedVoTotal)}</span>}
+                  {financialExceeded && <span className="block text-amber-600 font-medium">Certified exceeds the contract amount</span>}
+                </p>
               </div>
 
               {/* Contract Value & Remaining */}

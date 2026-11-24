@@ -123,7 +123,7 @@ function RegionChart({ cards }) {
         <Tooltip cursor={{ fill: '#f1f5f9' }} formatter={(v) => `${v}%`} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
         <Bar dataKey="Physical" fill="#16a34a" radius={[4, 4, 0, 0]} maxBarSize={26} />
-        <Bar dataKey="Financial" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={26} name="Financial % (incl. VOs)" />
+        <Bar dataKey="Financial" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={26} name="Financial % (excl. variations)" />
       </BarChart>
     </ResponsiveContainer>
   )
@@ -556,7 +556,7 @@ export default function NationalDashboard() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {['Code', 'Name', 'Region', 'Status', 'Physical', 'Financial (incl. VOs)', 'Time', 'Last update', 'Support', 'Priority'].map((h) => (
+                  {['Code', 'Name', 'Region', 'Status', 'Physical', 'Financial (excl. variations)', 'Time', 'Last update', 'Support', 'Priority'].map((h) => (
                     <TableHead key={h} className="sticky top-0 bg-slate-50 z-10">{h}</TableHead>
                   ))}
                 </TableRow>

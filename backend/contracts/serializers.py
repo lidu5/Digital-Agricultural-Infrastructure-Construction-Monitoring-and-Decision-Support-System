@@ -16,7 +16,7 @@ from .models import (
     PhysicalProgress,
     IPCLineItem,
 )
-from .services.boq_progress import physical_progress
+from .services.boq_progress import financial_progress, physical_progress
 from .signals import recalculate_revised_amount
 
 
@@ -282,14 +282,36 @@ class ContractSerializer(serializers.ModelSerializer):
     project_code = serializers.CharField(source="project.project_code", read_only=True)
     contractor_org_name = serializers.CharField(source="contractor_org.name", read_only=True)
     financial_progress_pct = serializers.SerializerMethodField()
+    financial_pct_exceeded = serializers.SerializerMethodField()
+    approved_variation_orders_total = serializers.SerializerMethodField()
+    ipcs_boq_pending_count = serializers.SerializerMethodField()
+    ipcs_boq_mismatch_count = serializers.SerializerMethodField()
     physical_progress_pct = serializers.SerializerMethodField()
     has_boq_items = serializers.SerializerMethodField()
 
+    def _financial(self, obj):
+        # certified_total / contract_amount (ex-VAT), capped at 100 —
+        # approved variation orders are NOT in the denominator.
+        if not hasattr(self, '_fin_cache'):
+            self._fin_cache = {}
+        if obj.pk not in self._fin_cache:
+            self._fin_cache[obj.pk] = financial_progress(obj)
+        return self._fin_cache[obj.pk]
+
     def get_financial_progress_pct(self, obj):
-        denominator = obj.current_value()
-        if not denominator:
-            return Decimal('0')
-        return round(obj.certified_total() / denominator * 100, 2)
+        return self._financial(obj)['financial_pct'] or Decimal('0')
+
+    def get_financial_pct_exceeded(self, obj):
+        return self._financial(obj)['exceeds_contract_amount']
+
+    def get_approved_variation_orders_total(self, obj):
+        return self._financial(obj)['excluded_variation_orders']
+
+    def get_ipcs_boq_pending_count(self, obj):
+        return obj.ipcs.filter(boq_status='pending').count()
+
+    def get_ipcs_boq_mismatch_count(self, obj):
+        return obj.ipcs.filter(boq_status='mismatch').count()
 
     def get_physical_progress_pct(self, obj):
         """Sum of each BOQ item's weighted physical contribution (items' weights total 100%)."""
@@ -362,6 +384,10 @@ class ContractSerializer(serializers.ModelSerializer):
 
             # Computed progress
             "financial_progress_pct",
+            "financial_pct_exceeded",
+            "approved_variation_orders_total",
+            "ipcs_boq_pending_count",
+            "ipcs_boq_mismatch_count",
             "physical_progress_pct",
             "has_boq_items",
 
@@ -458,6 +484,7 @@ class BOQItemSerializer(serializers.ModelSerializer):
     qty_completion_pct = serializers.ReadOnlyField()
     physical_progress_pct = serializers.ReadOnlyField()
     cumulative_certified_etb = serializers.ReadOnlyField()
+    unreconciled_certified_etb = serializers.ReadOnlyField()
     financial_progress_pct = serializers.ReadOnlyField()
     cumulative_qty_completed = serializers.ReadOnlyField()
     section_code = serializers.CharField(source='section.code', read_only=True)
@@ -470,7 +497,8 @@ class BOQItemSerializer(serializers.ModelSerializer):
             'item_no', 'description', 'unit', 'quantity', 'unit_rate_etb',
             'total_price_etb', 'weight_pct', 'sort_order',
             'cumulative_qty_completed', 'qty_completion_pct',
-            'physical_progress_pct', 'cumulative_certified_etb', 'financial_progress_pct',
+            'physical_progress_pct', 'cumulative_certified_etb',
+            'unreconciled_certified_etb', 'financial_progress_pct',
         ]
         # total price and weight are calculated by the system, never typed
         read_only_fields = ['item_id', 'total_price_etb', 'weight_pct', 'sort_order']

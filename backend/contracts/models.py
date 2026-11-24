@@ -134,7 +134,7 @@ class Contract(models.Model):
         return {
             'physical_pct': physical_pct,
             'certified_amount': self.certified_total(),
-            'contract_amount': self.current_value(),
+            'contract_amount': self.contract_amount,
             'elapsed_duration_days': elapsed,
             'total_duration_days': total_days,
         }
@@ -375,7 +375,18 @@ class BOQItem(models.Model):
 
     @property
     def cumulative_certified_etb(self):
-        result = self.ipc_line_items.aggregate(total=models.Sum('certified_amount_etb'))['total']
+        """Certified IPC-line amounts on RECONCILED IPCs only (boq_status = complete)."""
+        result = self.ipc_line_items.filter(
+            ipc__boq_status=BOQStatus.COMPLETE
+        ).aggregate(total=models.Sum('certified_amount_etb'))['total']
+        return result or Decimal('0')
+
+    @property
+    def unreconciled_certified_etb(self):
+        """Certified IPC-line amounts on IPCs that are pending or mismatched."""
+        result = self.ipc_line_items.exclude(
+            ipc__boq_status=BOQStatus.COMPLETE
+        ).aggregate(total=models.Sum('certified_amount_etb'))['total']
         return result or Decimal('0')
 
     @property

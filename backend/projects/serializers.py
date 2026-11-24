@@ -188,6 +188,9 @@ class ProjectSerializer(serializers.ModelSerializer):
             representation['financial_status_pct'] = float(measured['financial'])
         elif latest:
             representation['financial_status_pct'] = float(latest.financial_progress_pct)
+        representation['financial_pct_exceeded'] = measured['financial_exceeded']
+        representation['approved_variation_orders_total'] = float(
+            measured['approved_variation_orders_total'])
         return representation
 
 class MilestoneTypeSerializer(serializers.ModelSerializer):

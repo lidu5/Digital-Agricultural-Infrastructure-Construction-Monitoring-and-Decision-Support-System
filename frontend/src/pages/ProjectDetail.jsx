@@ -324,7 +324,7 @@ export default function ProjectDetail() {
                 </div>
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="text-slate-600">Financial Progress <span className="text-[10px] text-slate-400">(incl. approved VOs)</span></span>
+                    <span className="text-slate-600">Financial Progress <span className="text-[10px] text-slate-400">(variations not included)</span></span>
                     <span className="font-medium">{project.financial_status_pct}%</span>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-2">
@@ -333,6 +333,12 @@ export default function ProjectDetail() {
                       style={{ width: `${project.financial_status_pct}%` }}
                     />
                   </div>
+                  {Number(project.approved_variation_orders_total || 0) > 0 && (
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Approved variations total: {Number(project.approved_variation_orders_total).toLocaleString()} ETB
+                      {project.financial_pct_exceeded && <span className="text-amber-600 font-medium"> — certified exceeds contract amount</span>}
+                    </p>
+                  )}
                 </div>
                 <div className="pt-4 border-t border-slate-200">
                   <div className="flex justify-between items-center">
@@ -445,7 +451,7 @@ export default function ProjectDetail() {
                   <Tooltip />
                   <Legend />
                   <Line type="monotone" dataKey="physical" stroke="#3b82f6" name="Physical %" />
-                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial % (incl. VOs)" />
+                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial % (variations not included)" />
                   <Line type="monotone" dataKey="time" stroke="#eab308" name="Time %" />
                 </LineChart>
               </ResponsiveContainer>
@@ -460,7 +466,7 @@ export default function ProjectDetail() {
                   <TableRow>
                     <TableHead>Record Date</TableHead>
                     <TableHead>Physical %</TableHead>
-                    <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">incl. approved VOs</div></TableHead>
+                    <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">variations not included</div></TableHead>
                     <TableHead>Time %</TableHead>
                     <TableHead>Recorded By</TableHead>
                     {canEdit && <TableHead></TableHead>}

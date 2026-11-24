@@ -39,7 +39,7 @@ def _quantities_by_item(ipc):
     data = defaultdict(lambda: {
         'prev': Decimal('0'), 'later': Decimal('0'),
         'this_qty': None, 'this_amount': Decimal('0'), 'this_line': None,
-        'certified_through': Decimal('0'),
+        'certified_through': Decimal('0'), 'unreconciled_through': Decimal('0'),
     })
     rows = (
         IPCLineItem.objects.filter(ipc__contract=ipc.contract)
@@ -48,9 +48,13 @@ def _quantities_by_item(ipc):
     )
     for row in rows:
         entry = data[row.boq_item_id]
-        entry['certified_through'] += (
-            row.certified_amount_etb if row.ipc.sequence <= ipc.sequence else Decimal('0')
-        )
+        if row.ipc.sequence <= ipc.sequence:
+            # Reconciled = IPCs whose breakdown is complete; the rest is
+            # unreconciled certified money.
+            if row.ipc.boq_status == BOQStatus.COMPLETE:
+                entry['certified_through'] += row.certified_amount_etb
+            else:
+                entry['unreconciled_through'] += row.certified_amount_etb
         qty = row.quantity_this_period or Decimal('0')
         if row.ipc_id == ipc.pk:
             entry['this_qty'] = row.quantity_this_period
@@ -135,6 +139,7 @@ def breakdown_payload(ipc):
             'later_cumulative_qty': later,
             'remaining_qty': remaining,
             'cumulative_certified_etb': certified_through,
+            'unreconciled_certified_etb': q.get('unreconciled_through', Decimal('0')),
             'financial_progress_pct': progress,
             'unreconciled': ipc.boq_status == BOQStatus.MISMATCH,
             'warnings': line_warnings,
@@ -198,9 +203,6 @@ def save_breakdown(ipc, lines_payload, user, reason=''):
         row.certified_amount_etb for row in ipc.line_items.all()
     ) if was_filled else None
 
-    contract_item_ids = set(
-        BOQItem.objects.filter(contract=ipc.contract).values_list('pk', flat=True)
-    )
     items_by_id = {str(i.pk): i for i in BOQItem.objects.filter(contract=ipc.contract)}
 
     # ---- validate + collect the incoming lines --------------------------
@@ -222,30 +224,40 @@ def save_breakdown(ipc, lines_payload, user, reason=''):
             raise ValidationError({'lines': f'{item.item_no}: quantity cannot be negative.'})
         cleaned[item.pk] = (item, qty, raw.get('remarks'))
 
-    # ---- cap check, counting ALL other IPCs (earlier and later) ---------
-    quantities = _quantities_by_item(ipc)
-    violations = []
-    for item_pk, (item, qty, _remarks) in cleaned.items():
-        q = quantities.get(item_pk, {})
-        headroom = item.quantity - q.get('prev', Decimal('0')) - q.get('later', Decimal('0'))
-        if qty > headroom:
-            violations.append({
-                'item_no': item.item_no,
-                'requested_qty': qty,
-                'allowed_qty': headroom if headroom > 0 else Decimal('0'),
-                'contract_quantity': item.quantity,
-                'previous_cumulative_qty': q.get('prev', Decimal('0')),
-                'later_cumulative_qty': q.get('later', Decimal('0')),
-            })
-    if violations:
-        raise ValidationError({
-            'detail': 'These quantities would take the cumulative total above the BOQ quantity.',
-            'lines': violations,
-        })
-
-    # ---- save atomically -------------------------------------------------
+    # ---- save atomically, locking the BOQ rows ---------------------------
     with transaction.atomic():
-        for item_pk, (item, qty, remarks) in cleaned.items():
+        # Lock every BOQ item of this contract (fixed order -> no deadlock)
+        # so a concurrent save can't change prev/later quantities mid-check.
+        items_by_id = {
+            str(item.pk): item
+            for item in (BOQItem.objects.filter(contract=ipc.contract)
+                         .select_for_update().order_by('pk'))
+        }
+
+        # cap check under the lock, counting ALL other IPCs (earlier + later)
+        quantities = _quantities_by_item(ipc)
+        violations = []
+        for item_pk, (_item, qty, _remarks) in cleaned.items():
+            item = items_by_id[str(item_pk)]
+            q = quantities.get(item_pk, {})
+            headroom = item.quantity - q.get('prev', Decimal('0')) - q.get('later', Decimal('0'))
+            if qty > headroom:
+                violations.append({
+                    'item_no': item.item_no,
+                    'requested_qty': qty,
+                    'allowed_qty': headroom if headroom > 0 else Decimal('0'),
+                    'contract_quantity': item.quantity,
+                    'previous_cumulative_qty': q.get('prev', Decimal('0')),
+                    'later_cumulative_qty': q.get('later', Decimal('0')),
+                })
+        if violations:
+            raise ValidationError({
+                'detail': 'These quantities would take the cumulative total above the BOQ quantity.',
+                'lines': violations,
+            })
+
+        for item_pk, (_item, qty, remarks) in cleaned.items():
+            item = items_by_id[str(item_pk)]
             row, created = IPCLineItem.objects.get_or_create(
                 ipc=ipc, boq_item=item,
                 defaults={'quantity_this_period': qty, 'recorded_by': user,

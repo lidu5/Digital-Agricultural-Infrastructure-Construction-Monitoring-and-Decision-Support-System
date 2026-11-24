@@ -86,7 +86,7 @@ export default function ProjectMapPage() {
                       {p.project_name}<br />
                       <span className="text-sm">Status: {p.overall_status_flag.replace('_', ' ')}</span><br />
                       <span className="text-sm">Physical: {p.physical_status_pct}%</span><br />
-                      <span className="text-sm">Financial (incl. VOs): {p.financial_status_pct}%</span><br />
+                      <span className="text-sm">Financial (excl. variations): {p.financial_status_pct}%</span><br />
                       <Link to={`/projects/${p.project_id}`} className="text-blue-600 text-sm hover:underline">
                         View Details →
                       </Link>
