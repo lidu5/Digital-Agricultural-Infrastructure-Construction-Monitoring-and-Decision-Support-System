@@ -237,3 +237,42 @@ class BOQProgressApiTests(TestCase):
             with self.subTest(method=method):
                 self.assertEqual(getattr(self.client, method)(self.url).status_code, 405)
         self.assertEqual(PhysicalProgress.objects.count(), 1)
+
+
+class PhysicalProgressDuplicateDateApiTests(TestCase):
+    """A second record for the same item and date is a clean 400, not a 500."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.contract = make_contract('2600000.00', project=make_project())
+        cls.items = make_test_a_boq(cls.contract)
+        cls.existing = record(cls.items['1.1.3'], 5, '100')
+        cls.admin = make_user('admin')
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_duplicate_item_and_date_is_a_400_record_date_error(self):
+        response = self.client.post('/api/contracts/physical-progress/', {
+            'boq_item': str(self.items['1.1.3'].pk),
+            'record_date': '2026-03-05',
+            'actual_qty_completed': '120',
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('record_date', response.data)
+        self.assertIn('already exists', str(response.data['record_date']))
+        self.assertEqual(PhysicalProgress.objects.count(), 1)
+
+    def test_editing_the_existing_record_on_that_date_is_still_allowed(self):
+        response = self.client.put(
+            f'/api/contracts/physical-progress/{self.existing.pk}/',
+            {
+                'boq_item': str(self.items['1.1.3'].pk),
+                'record_date': '2026-03-05',
+                'actual_qty_completed': '150',
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.existing.refresh_from_db()
+        self.assertEqual(self.existing.actual_qty_completed, D('150'))

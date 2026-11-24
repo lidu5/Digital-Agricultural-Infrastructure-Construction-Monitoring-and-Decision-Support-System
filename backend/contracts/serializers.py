@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from rest_framework import serializers
+from rest_framework.validators import UniqueTogetherValidator
 
 from django.db.models import Sum
 
@@ -592,11 +593,34 @@ class PhysicalProgressSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['progress_id', 'exceeds_contract_qty', 'recorded_by', 'created_at']
 
+    def get_validators(self):
+        # skip the default unique-together check — validate() below returns a
+        # clearer record_date-keyed message; the DB constraint still enforces it
+        return [
+            v for v in super().get_validators()
+            if not isinstance(v, UniqueTogetherValidator)
+        ]
+
     def validate(self, attrs):
         attrs = super().validate(attrs)
         boq_item = attrs.get('boq_item') or (self.instance.boq_item if self.instance else None)
         actual_qty = attrs.get('actual_qty_completed')
         record_date = attrs.get('record_date') or (self.instance.record_date if self.instance else None)
+
+        # one reading per item per date (unique_together) — fail clean, not 500
+        if boq_item is not None and record_date is not None:
+            clash = PhysicalProgress.objects.filter(
+                boq_item=boq_item, record_date=record_date,
+            )
+            if self.instance:
+                clash = clash.exclude(pk=self.instance.pk)
+            if clash.exists():
+                raise serializers.ValidationError(
+                    {'record_date': (
+                        f'A reading for this item on {record_date} already exists — '
+                        'edit or delete it in the history table.'
+                    )}
+                )
 
         if actual_qty is not None:
             if actual_qty < Decimal('0'):

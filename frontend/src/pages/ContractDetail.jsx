@@ -15,6 +15,7 @@ import ClaimForm from '../components/contracts/ClaimForm'
 import BOQTab from '../components/contracts/BOQTab'
 import BOQImportPanel from '../components/contracts/BOQImportPanel'
 import PhysicalProgressForm from '../components/contracts/PhysicalProgressForm'
+import PhysicalProgressScreen from '../components/contracts/PhysicalProgressScreen'
 import FinancialProgressForm from '../components/contracts/FinancialProgressForm'
 import IPCBreakdownScreen from '../components/contracts/IPCBreakdownScreen'
 
@@ -41,6 +42,7 @@ export default function ContractDetail() {
   const [showContractForm, setShowContractForm] = useState(false)
 
   const [showPhysicalProgressForm, setShowPhysicalProgressForm] = useState(false)
+  const [showPhysicalProgressScreen, setShowPhysicalProgressScreen] = useState(false)
   const [preselectPhysicalItem, setPreselectPhysicalItem] = useState(null)
   const [editingPhysicalRecord, setEditingPhysicalRecord] = useState(null)
   const [showFinancialProgressForm, setShowFinancialProgressForm] = useState(false)
@@ -710,7 +712,7 @@ export default function ContractDetail() {
             onAddPhysicalProgress={() => {
               setPreselectPhysicalItem(null)
               setEditingPhysicalRecord(null)
-              setShowPhysicalProgressForm(true)
+              setShowPhysicalProgressScreen(true)
             }}
           />
 
@@ -931,6 +933,13 @@ export default function ContractDetail() {
           editingClaim={editingClaim}
           onClose={() => setShowClaimForm(false)}
           onSuccess={loadData}
+        />
+      )}
+      {showPhysicalProgressScreen && (
+        <PhysicalProgressScreen
+          contractId={id}
+          onClose={() => setShowPhysicalProgressScreen(false)}
+          onSaved={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
         />
       )}
       {showPhysicalProgressForm && (
