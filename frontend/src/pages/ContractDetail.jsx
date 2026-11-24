@@ -16,7 +16,7 @@ import BOQTab from '../components/contracts/BOQTab'
 import BOQImportPanel from '../components/contracts/BOQImportPanel'
 import PhysicalProgressForm from '../components/contracts/PhysicalProgressForm'
 import FinancialProgressForm from '../components/contracts/FinancialProgressForm'
-import IPCBreakdownForm from '../components/contracts/IPCBreakdownForm'
+import IPCBreakdownScreen from '../components/contracts/IPCBreakdownScreen'
 
 export default function ContractDetail() {
   const { id } = useParams()
@@ -50,6 +50,7 @@ export default function ContractDetail() {
   const [financialLineItems, setFinancialLineItems] = useState([])
   const [boqRefreshKey, setBoqRefreshKey] = useState(0)
   const [pendingIPCBreakdown, setPendingIPCBreakdown] = useState(null)
+  const [ipcBreakdownPrompt, setIpcBreakdownPrompt] = useState(null)
 
   const loadData = () => {
     setLoading(true)
@@ -523,6 +524,7 @@ export default function ContractDetail() {
                   <TableHead>Paid Amount</TableHead>
                   <TableHead>Retention</TableHead>
                   <TableHead>Adv. Deduction</TableHead>
+                  <TableHead>BOQ</TableHead>
                   {canEdit && <TableHead></TableHead>}
                 </TableRow>
               </TableHeader>
@@ -549,10 +551,19 @@ export default function ContractDetail() {
                       {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'ETB', minimumFractionDigits: 0 })
                         .format(ipc.advance_deduction || 0)}
                     </TableCell>
+                    <TableCell>
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                        ipc.boq_status === 'complete' ? 'bg-green-100 text-green-700'
+                        : ipc.boq_status === 'mismatch' ? 'bg-red-100 text-red-700'
+                        : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {ipc.boq_status === 'complete' ? 'matched' : ipc.boq_status || 'pending'}
+                      </span>
+                    </TableCell>
                     {canEdit && (
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" title="Allocate to BOQ items" onClick={() => setPendingIPCBreakdown(ipc)}>
+                          <Button variant="ghost" size="sm" title="BOQ breakdown" onClick={() => setPendingIPCBreakdown(ipc)}>
                             <BarChart2 className="w-4 h-4 text-blue-500" />
                           </Button>
                           <Button variant="ghost" size="sm" onClick={() => { setEditingIPC(ipc); setShowIPCForm(true) }}>
@@ -876,16 +887,42 @@ export default function ContractDetail() {
           onClose={() => setShowIPCForm(false)}
           onSuccess={(savedIPC) => {
             loadData()
-            setPendingIPCBreakdown(savedIPC)
+            if (savedIPC?.boq_status !== 'complete') setIpcBreakdownPrompt(savedIPC)
           }}
         />
       )}
+      {ipcBreakdownPrompt && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Fill the BOQ breakdown now?</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-slate-600 mb-4">
+                IPC {ipcBreakdownPrompt.ipc_number} is saved. Its BOQ status stays
+                <span className="font-medium"> pending </span>
+                until the per-line quantities are entered — you can also do it later from the chart icon in the IPC table.
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  className="flex-1"
+                  onClick={() => { setPendingIPCBreakdown(ipcBreakdownPrompt); setIpcBreakdownPrompt(null) }}
+                >
+                  Yes — fill now
+                </Button>
+                <Button variant="outline" className="flex-1" onClick={() => setIpcBreakdownPrompt(null)}>
+                  Later
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
       {pendingIPCBreakdown && (
-        <IPCBreakdownForm
-          contractId={id}
+        <IPCBreakdownScreen
           ipc={pendingIPCBreakdown}
           onClose={() => setPendingIPCBreakdown(null)}
-          onSuccess={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
+          onSaved={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
         />
       )}
       {showClaimForm && (
