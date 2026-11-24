@@ -299,6 +299,7 @@ export default function NationalDashboard() {
   const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [alerts, setAlerts] = useState([])
+  const [ipcReminders, setIpcReminders] = useState({ pending: [], mismatch: [] })
   const [loading, setLoading] = useState(true)
   const [filters, setFilters] = useState({ region: '', status: '', techSupport: false, staleOnly: false })
   const [savingPriority, setSavingPriority] = useState(null)
@@ -318,6 +319,13 @@ export default function NationalDashboard() {
       })
       .catch((err) => console.error(err))
       .finally(() => setLoading(false))
+    // IPC BOQ reminders — pending and mismatched breakdowns needing attention
+    Promise.all([
+      api.get('/contracts/ipcs/?boq_status=pending'),
+      api.get('/contracts/ipcs/?boq_status=mismatch'),
+    ])
+      .then(([p, m]) => setIpcReminders({ pending: p.data, mismatch: m.data }))
+      .catch(() => {})
   }
 
   useEffect(load, [])
@@ -405,6 +413,54 @@ export default function NationalDashboard() {
         <KpiCard icon={Users} label="Households" value={fmtNum(nat.total_beneficiaries_thh)} tone="blue" onClick={() => navigate('/projects')} />
       </div>
 
+      {/* ------- IPC BOQ reminders ------- */}
+      {(ipcReminders.pending.length > 0 || ipcReminders.mismatch.length > 0) && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <AlertTriangle size={16} className="text-amber-500" />
+              IPC BOQ reminders —{' '}
+              <span className="text-amber-700">{ipcReminders.pending.length} pending</span> ·{' '}
+              <span className="text-red-600">{ipcReminders.mismatch.length} mismatch</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
+              {ipcReminders.pending.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-amber-700 uppercase mb-1.5">Breakdown pending</p>
+                  <ul className="space-y-1">
+                    {ipcReminders.pending.map((i) => (
+                      <li key={i.ipc_id} className="text-sm">
+                        <Link to={`/contracts/${i.contract}?ipc=${i.ipc_id}`} className="text-blue-600 hover:underline">
+                          {i.ipc_number} — fill BOQ quantities
+                        </Link>
+                        <span className="text-xs text-slate-500 ml-1.5">{i.contract_number}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {ipcReminders.mismatch.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-red-600 uppercase mb-1.5">Certified ≠ BOQ total</p>
+                  <ul className="space-y-1">
+                    {ipcReminders.mismatch.map((i) => (
+                      <li key={i.ipc_id} className="text-sm">
+                        <Link to={`/contracts/${i.contract}?ipc=${i.ipc_id}`} className="text-blue-600 hover:underline">
+                          {i.ipc_number} — off by ETB {fmtNum(Math.abs(Number(i.boq_difference || 0)))}
+                        </Link>
+                        <span className="text-xs text-slate-500 ml-1.5">{i.contract_number}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* ------- Charts row ------- */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         <Card className="lg:col-span-2">
@@ -417,6 +473,7 @@ export default function NationalDashboard() {
           <CardHeader><CardTitle className="text-base">Physical vs Financial Progress by Region</CardTitle></CardHeader>
           <CardContent>
             <RegionChart cards={data.region_cards} />
+            <p className="text-[11px] text-slate-400 mt-1">Financial % is certified ÷ contract amount — variations not included.</p>
           </CardContent>
         </Card>
       </div>

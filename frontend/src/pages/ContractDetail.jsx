@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, FileText, Clock, DollarSign, Plus, Pencil, Trash2, BarChart2 } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { useParams, useLocation, Link } from 'react-router-dom'
+import { ArrowLeft, FileText, Clock, DollarSign, Plus, Pencil, Trash2, BarChart2, AlertTriangle } from 'lucide-react'
 import api from '../api'
 import { useAuth } from '../contexts/AuthContext'
 import Card, { CardContent, CardHeader, CardTitle } from '../components/ui/Card'
@@ -21,6 +21,8 @@ import IPCBreakdownScreen from '../components/contracts/IPCBreakdownScreen'
 
 export default function ContractDetail() {
   const { id } = useParams()
+  const location = useLocation()
+  const ipcDeepLinkHandled = useRef(false)
   const { isAdmin, isRegionalManager } = useAuth()
   const canEdit = isAdmin || isRegionalManager
   const [contract, setContract] = useState(null)
@@ -81,6 +83,19 @@ export default function ContractDetail() {
   useEffect(() => {
     loadData()
   }, [id])
+
+  // /contracts/:id?ipc=<id> — open that IPC's breakdown straight from a reminder link
+  useEffect(() => {
+    if (ipcDeepLinkHandled.current || ipcs.length === 0) return
+    const target = new URLSearchParams(location.search).get('ipc')
+    if (!target) return
+    const ipc = ipcs.find((i) => String(i.ipc_id) === target)
+    if (ipc) {
+      ipcDeepLinkHandled.current = true
+      setActiveTab('payments')
+      setPendingIPCBreakdown(ipc)
+    }
+  }, [ipcs, location.search])
 
   const handleDelete = async (endpoint, itemId, label) => {
     if (!window.confirm(`Delete this ${label}? This cannot be undone.`)) return
@@ -504,7 +519,47 @@ export default function ContractDetail() {
       )}
 
       {activeTab === 'payments' && (
-        <Card>
+        <>
+          {(Number(contract.ipcs_boq_pending_count) > 0 || Number(contract.ipcs_boq_mismatch_count) > 0) && (
+            <Card className="mb-4 border-amber-200 bg-amber-50/60">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  IPC BOQ reminders
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-slate-600 mb-3">
+                  <span className="font-medium text-amber-700">{contract.ipcs_boq_pending_count}</span> breakdown
+                  pending · <span className="font-medium text-red-600">{contract.ipcs_boq_mismatch_count}</span> mismatch
+                </p>
+                <ul className="space-y-1.5">
+                  {ipcs.filter((i) => i.boq_status && i.boq_status !== 'complete').map((ipc) => (
+                    <li key={ipc.ipc_id} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="min-w-0">
+                        <span className="font-medium">{ipc.ipc_number}</span>
+                        <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${
+                          ipc.boq_status === 'mismatch' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {ipc.boq_status}
+                        </span>
+                        <span className="ml-2 text-slate-500">
+                          {etb(parseFloat(ipc.certified_amount || 0))}
+                          {ipc.boq_status === 'mismatch' && ipc.boq_difference
+                            ? ` · off by ${etb(Math.abs(parseFloat(ipc.boq_difference)))}`
+                            : ''}
+                        </span>
+                      </span>
+                      <Button size="sm" variant="outline" onClick={() => setPendingIPCBreakdown(ipc)}>
+                        Open breakdown
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+          <Card>
           <CardHeader>
             <div className="flex justify-between items-center">
               <CardTitle>Interim Payment Certificates (IPCs)</CardTitle>
@@ -585,7 +640,8 @@ export default function ContractDetail() {
               <p className="text-slate-500 text-center py-12">No payment certificates</p>
             )}
           </CardContent>
-        </Card>
+          </Card>
+        </>
       )}
 
       {activeTab === 'claims' && (

@@ -149,6 +149,7 @@ class ExtensionOfTimeSerializer(serializers.ModelSerializer):
         return attrs
 
 class IPCSerializer(serializers.ModelSerializer):
+    contract_number = serializers.CharField(source='contract.contract_number', read_only=True)
 
     class Meta:
         model = IPC
@@ -156,6 +157,7 @@ class IPCSerializer(serializers.ModelSerializer):
         fields = [
             "ipc_id",
             "contract",
+            "contract_number",
             "ipc_number",
             "sequence",
             "ipc_date",

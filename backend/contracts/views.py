@@ -253,6 +253,13 @@ class IPCViewSet(ContractChildViewSet):
     queryset = IPC.objects.all()
     serializer_class = IPCSerializer
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        boq_status = self.request.query_params.get('boq_status')
+        if boq_status:
+            qs = qs.filter(boq_status=boq_status)
+        return qs
+
     @action(detail=True, methods=['get', 'put'], url_path='boq-breakdown')
     def boq_breakdown(self, request, pk=None):
         """
