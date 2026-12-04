@@ -5,16 +5,17 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from contracts.factories import make_contract, make_ipc, make_project, make_user
-from contracts.models import BOQItem, BOQSection, PhysicalProgress, VariationOrder
-from contracts.services.boq_progress import contract_boq_progress, physical_progress
+from contracts.models import BOQItem, BOQSection, IPC, PhysicalProgress, VariationOrder
+from contracts.services.boq_progress import contract_boq_progress, financial_progress, physical_progress
 from contracts.test_phase1_models import make_test_a_boq
 
 D = Decimal
 
 
-def record(item, day, qty, month=3):
+def record(item, day, qty, month=3, approved=True):
     return PhysicalProgress.objects.create(
-        boq_item=item, record_date=date(2026, month, day), actual_qty_completed=D(qty))
+        boq_item=item, record_date=date(2026, month, day), actual_qty_completed=D(qty),
+        approved_date=date(2026, month, day) if approved else None)
 
 
 class PhysicalProgressRollupTests(TestCase):
@@ -276,3 +277,166 @@ class PhysicalProgressDuplicateDateApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.existing.refresh_from_db()
         self.assertEqual(self.existing.actual_qty_completed, D('150'))
+
+
+class EngineerApprovalTests(TestCase):
+    """
+    Engineers enter records; they only count once a manager approves them.
+    An approved record is read-only for engineers.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.project = make_project()
+        cls.contract = make_contract('2600000.00', project=cls.project)
+        cls.items = make_test_a_boq(cls.contract)
+        cls.engineer = make_user('engineer', region=cls.project.region)
+        cls.other_engineer = make_user('engineer', region=make_project().region)
+        cls.manager = make_user('regional_manager', region=cls.project.region)
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def _progress_url(self, record):
+        return f'/api/contracts/physical-progress/{record.pk}/'
+
+    def _post_record(self, **extra):
+        payload = {
+            'boq_item': str(self.items['1.1.3'].pk),
+            'record_date': '2026-03-05',
+            'actual_qty_completed': '100',
+        }
+        payload.update(extra)
+        return self.client.post('/api/contracts/physical-progress/', payload)
+
+    def test_engineer_entry_is_pending_and_does_not_count(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.assertIsNone(rec.approved_date)
+        self.assertEqual(physical_progress(self.contract)['physical_pct'], D('0.0000'))
+
+    def test_manager_approval_makes_it_count(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(
+            self.client.patch(self._progress_url(rec), {'approved_date': '2026-03-06'}).status_code,
+            200,
+        )
+        self.assertGreater(physical_progress(self.contract)['physical_pct'], D('0'))
+
+    def test_engineer_cannot_self_approve_on_create_or_patch(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record(approved_date='2026-03-05').status_code, 403)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.assertEqual(
+            self.client.patch(self._progress_url(rec), {'approved_date': '2026-03-06'}).status_code,
+            403,
+        )
+
+    def test_engineer_can_edit_pending_but_not_approved_records(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.assertEqual(
+            self.client.put(self._progress_url(rec), {
+                'boq_item': str(self.items['1.1.3'].pk),
+                'record_date': '2026-03-05',
+                'actual_qty_completed': '120',
+            }).status_code,
+            200,
+        )
+        rec.approved_date = date(2026, 3, 6)
+        rec.save()
+        self.assertEqual(
+            self.client.patch(self._progress_url(rec), {'actual_qty_completed': '130'}).status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(self._progress_url(rec)).status_code, 403)
+
+    def test_manager_entry_counts_immediately(self):
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self._post_record().status_code, 201)
+        self.assertGreater(physical_progress(self.contract)['physical_pct'], D('0'))
+
+    def test_pending_ipc_does_not_count_until_approved(self):
+        self.client.force_authenticate(self.engineer)
+        response = self.client.post('/api/contracts/ipcs/', {
+            'contract': str(self.contract.pk),
+            'ipc_number': 'IPC1',
+            'certified_amount': '100000',
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+        ipc = IPC.objects.get()
+        self.assertIsNone(ipc.approved_date)
+        self.assertEqual(financial_progress(self.contract)['certified_total'], D('0'))
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(
+            self.client.patch(f'/api/contracts/ipcs/{ipc.pk}/', {'approved_date': '2026-03-06'}).status_code,
+            200,
+        )
+        self.assertEqual(financial_progress(self.contract)['certified_total'], D('100000'))
+
+    def test_engineer_cannot_send_approved_date_on_ipc(self):
+        self.client.force_authenticate(self.engineer)
+        response = self.client.post('/api/contracts/ipcs/', {
+            'contract': str(self.contract.pk),
+            'ipc_number': 'IPC1',
+            'certified_amount': '100000',
+            'approved_date': '2026-03-01',
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(IPC.objects.count(), 0)
+
+    def test_engineer_variation_order_is_pending_until_approved(self):
+        self.client.force_authenticate(self.engineer)
+        response = self.client.post('/api/contracts/variation-orders/', {
+            'contract': str(self.contract.pk),
+            'vo_number': 'VO1',
+            'value': '50000',
+            'requested_date': '2026-03-01',
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.revised_contract_amount, D('2600000.00'))
+
+    def test_other_regions_engineer_is_refused(self):
+        self.client.force_authenticate(self.other_engineer)
+        self.assertEqual(self._post_record().status_code, 403)
+        self.assertEqual(PhysicalProgress.objects.count(), 0)
+
+    def test_approver_is_recorded_from_the_logged_in_manager(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.assertIsNone(rec.approved_by)
+        self.client.force_authenticate(self.manager)
+        response = self.client.patch(self._progress_url(rec), {'approved_date': '2026-03-06'})
+        self.assertEqual(response.status_code, 200, response.data)
+        rec.refresh_from_db()
+        self.assertEqual(rec.approved_by, self.manager)
+        self.assertEqual(response.data['approved_by_name'], self.manager.full_name)
+
+    def test_approved_by_cannot_be_supplied_by_the_client(self):
+        self.client.force_authenticate(self.engineer)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.client.force_authenticate(self.manager)
+        self.client.patch(self._progress_url(rec), {
+            'approved_date': '2026-03-06', 'approved_by': self.engineer.pk})
+        rec.refresh_from_db()
+        self.assertEqual(rec.approved_by, self.manager)
+
+    def test_manager_created_record_is_stamped_and_withdrawn_approval_is_cleared(self):
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self._post_record().status_code, 201)
+        rec = PhysicalProgress.objects.get()
+        self.assertEqual(rec.approved_by, self.manager)
+        response = self.client.patch(self._progress_url(rec), {'approved_date': None}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        rec.refresh_from_db()
+        self.assertIsNone(rec.approved_date)
+        self.assertIsNone(rec.approved_by)

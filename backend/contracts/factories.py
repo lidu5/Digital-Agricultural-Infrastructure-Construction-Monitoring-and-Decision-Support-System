@@ -51,9 +51,11 @@ def make_contract(amount='2600000.00', number=None, project=None):
     )
 
 
-def make_ipc(contract, number, certified, paid='0', ipc_date=None):
+def make_ipc(contract, number, certified, paid='0', ipc_date=None, approved=True):
+    day = ipc_date or date(2026, 1, 1)
     return IPC.objects.create(
         contract=contract, ipc_number=number,
         certified_amount=Decimal(certified), paid_amount=Decimal(paid),
-        ipc_date=ipc_date or date(2026, 1, 1),
+        ipc_date=day,
+        approved_date=day if approved else None,
     )

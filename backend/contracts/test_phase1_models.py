@@ -277,6 +277,7 @@ class PhysicalProgressTests(TestCase):
         return PhysicalProgress.objects.create(
             boq_item=self.masonry, record_date=date(2026, 3, day),
             actual_qty_completed=D(qty), recorded_by=self.user,
+            approved_date=date(2026, 3, day),
         )
 
     def test_cumulative_quantity_cannot_decrease(self):

@@ -40,6 +40,49 @@ def _value(serializer, attrs, name):
 def _money(amount):
     return f"{amount:,.2f}"
 
+
+def _auto_approve_for(serializer, validated_data):
+    """
+    Records entered by a manager/admin are trusted and count immediately;
+    engineer submissions stay pending (approved_date stays null) until a
+    manager approves them. The create-only gate in ContractScopedPermission
+    already blocks engineers from sending approved_date themselves.
+    """
+    request = serializer.context.get('request')
+    if request and request.user.role != 'engineer':
+        validated_data.setdefault('approved_date', date.today())
+    return _stamp_approver(serializer, validated_data)
+
+
+def _stamp_approver(serializer, validated_data):
+    """
+    approved_by is never client-supplied: it is the logged-in user whenever a
+    record becomes approved, and cleared if the approval is withdrawn.
+    """
+    request = serializer.context.get('request')
+    instance = serializer.instance
+    if 'approved_date' in validated_data:
+        if validated_data['approved_date'] is None:
+            validated_data['approved_by'] = None
+        else:
+            if instance is None or instance.approved_date is None:
+                validated_data['approved_by'] = request.user if request else None
+            _clear_rejection(validated_data)
+    elif (
+        instance is not None and instance.rejection_reason
+        and request and request.user.role == 'engineer'
+    ):
+        # the engineer corrected a rejected record: it goes back to the manager's queue
+        _clear_rejection(validated_data)
+    return validated_data
+
+
+def _clear_rejection(validated_data):
+    validated_data['rejection_reason'] = ''
+    validated_data['rejected_by'] = None
+    validated_data['rejected_at'] = None
+
+
 MAX_LETTER_SIZE_MB = 10
 
 
@@ -150,6 +193,8 @@ class ExtensionOfTimeSerializer(serializers.ModelSerializer):
 
 class IPCSerializer(serializers.ModelSerializer):
     contract_number = serializers.CharField(source='contract.contract_number', read_only=True)
+    approved_by_name = serializers.CharField(source='approved_by.full_name', read_only=True)
+    rejected_by_name = serializers.CharField(source='rejected_by.full_name', read_only=True)
 
     class Meta:
         model = IPC
@@ -167,6 +212,13 @@ class IPCSerializer(serializers.ModelSerializer):
             "advance_deduction",
             "boq_status",
             "boq_difference",
+            "approved_date",
+            "approved_by",
+            "approved_by_name",
+            "rejection_reason",
+            "rejected_by",
+            "rejected_by_name",
+            "rejected_at",
             "created_at",
         ]
 
@@ -175,8 +227,18 @@ class IPCSerializer(serializers.ModelSerializer):
             "sequence",
             "boq_status",
             "boq_difference",
+            "approved_by",
+            "rejection_reason",
+            "rejected_by",
+            "rejected_at",
             "created_at",
         ]
+
+    def create(self, validated_data):
+        return super().create(_auto_approve_for(self, validated_data))
+
+    def update(self, instance, validated_data):
+        return super().update(instance, _stamp_approver(self, validated_data))
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -582,6 +644,8 @@ class PhysicalProgressSerializer(serializers.ModelSerializer):
         source='boq_item.quantity', max_digits=14, decimal_places=4, read_only=True
     )
     recorded_by_name = serializers.CharField(source='recorded_by.full_name', read_only=True)
+    approved_by_name = serializers.CharField(source='approved_by.full_name', read_only=True)
+    rejected_by_name = serializers.CharField(source='rejected_by.full_name', read_only=True)
 
     class Meta:
         model = PhysicalProgress
@@ -591,9 +655,20 @@ class PhysicalProgressSerializer(serializers.ModelSerializer):
             'record_date', 'actual_qty_completed', 'exceeds_contract_qty',
             'recorded_by', 'recorded_by_name',
             'qty_completion_pct', 'physical_progress_pct',
+            'approved_date', 'approved_by', 'approved_by_name',
+            'rejection_reason', 'rejected_by', 'rejected_by_name', 'rejected_at',
             'created_at',
         ]
-        read_only_fields = ['progress_id', 'exceeds_contract_qty', 'recorded_by', 'created_at']
+        read_only_fields = [
+            'progress_id', 'exceeds_contract_qty', 'recorded_by', 'approved_by',
+            'rejection_reason', 'rejected_by', 'rejected_at', 'created_at',
+        ]
+
+    def create(self, validated_data):
+        return super().create(_auto_approve_for(self, validated_data))
+
+    def update(self, instance, validated_data):
+        return super().update(instance, _stamp_approver(self, validated_data))
 
     def get_validators(self):
         # skip the default unique-together check — validate() below returns a

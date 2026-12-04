@@ -90,9 +90,14 @@ class Contract(models.Model):
 
     @property
     def advance_payment_recovered(self):
+        # only approved IPCs count as recovered — pending ones aren't committed yet
         if 'ipcs' in getattr(self, '_prefetched_objects_cache', {}):
-            return sum((ipc.advance_deduction or Decimal('0')) for ipc in self.ipcs.all()) or Decimal('0')
-        result = self.ipcs.aggregate(total=models.Sum('advance_deduction'))['total']
+            return sum(
+                (ipc.advance_deduction or Decimal('0')) for ipc in self.ipcs.all()
+                if ipc.approved_date is not None
+            ) or Decimal('0')
+        result = self.ipcs.filter(approved_date__isnull=False).aggregate(
+            total=models.Sum('advance_deduction'))['total']
         return result or Decimal('0')
 
     def approved_vo_total(self, exclude_vo=None):
@@ -111,10 +116,14 @@ class Contract(models.Model):
         return (self.contract_amount or Decimal('0')) + self.approved_vo_total()
 
     def certified_total(self, exclude_ipc=None):
+        # approved IPCs only — a pending certificate hasn't been committed to
         cache = getattr(self, '_prefetched_objects_cache', {})
         if 'ipcs' in cache and exclude_ipc is None:
-            return sum((ipc.certified_amount or Decimal('0')) for ipc in self.ipcs.all()) or Decimal('0')
-        qs = self.ipcs.all()
+            return sum(
+                (ipc.certified_amount or Decimal('0')) for ipc in self.ipcs.all()
+                if ipc.approved_date is not None
+            ) or Decimal('0')
+        qs = self.ipcs.filter(approved_date__isnull=False)
         if exclude_ipc is not None:
             qs = qs.exclude(pk=exclude_ipc)
         return qs.aggregate(total=models.Sum('certified_amount'))['total'] or Decimal('0')
@@ -227,6 +236,23 @@ class IPC(models.Model):
         max_digits=16, decimal_places=2, null=True, blank=True,
         help_text='BOQ lines total minus certified_amount (positive = BOQ is higher).'
     )
+    approved_date = models.DateField(
+        null=True, blank=True,
+        help_text='Set when a manager approves the certificate. Until then the IPC is pending and does not count toward financial progress.'
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='approved_ipcs'
+    )
+    rejection_reason = models.TextField(
+        blank=True,
+        help_text='Set when a manager sends a pending IPC back; cleared on resubmission or approval.'
+    )
+    rejected_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='rejected_ipcs'
+    )
+    rejected_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -428,6 +454,23 @@ class PhysicalProgress(models.Model):
         User, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='physical_progress_records'
     )
+    approved_date = models.DateField(
+        null=True, blank=True,
+        help_text='Set when a manager approves the reading. Until then it is pending and does not count toward physical progress.'
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='approved_physical_progress'
+    )
+    rejection_reason = models.TextField(
+        blank=True,
+        help_text='Set when a manager sends a pending reading back; cleared on resubmission or approval.'
+    )
+    rejected_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='rejected_physical_progress'
+    )
+    rejected_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

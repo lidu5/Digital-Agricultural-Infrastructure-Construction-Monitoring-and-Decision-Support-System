@@ -263,7 +263,7 @@ class LinkCheckTests(IPCBreakdownBase):
     def test_ipc_qty_above_measured_qty_warns_not_blocks(self):
         PhysicalProgress.objects.create(
             boq_item=self.items['1.1'], record_date='2026-06-10',
-            actual_qty_completed=D('30'),
+            actual_qty_completed=D('30'), approved_date='2026-06-10',
         )
         response = self.put_lines(self.ipc1, [
             {'boq_item': str(self.items['1.1'].pk), 'quantity_this_period': '45'},

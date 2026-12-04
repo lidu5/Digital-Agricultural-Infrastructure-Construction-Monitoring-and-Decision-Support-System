@@ -39,7 +39,9 @@ def _round(value, quantum):
 def _measured_items(contract, as_of):
     from contracts.models import BOQItem, PhysicalProgress
 
-    readings = PhysicalProgress.objects.filter(boq_item=OuterRef('pk'))
+    # approved readings only — a pending reading is not yet trusted data
+    readings = PhysicalProgress.objects.filter(
+        boq_item=OuterRef('pk'), approved_date__isnull=False)
     if as_of is not None:
         readings = readings.filter(record_date__lte=as_of)
     latest_qty = readings.order_by('-record_date').values('actual_qty_completed')[:1]
@@ -128,7 +130,8 @@ def physical_progress_bulk(contracts, as_of=None):
         return {}
 
     quantity_field = DecimalField(max_digits=14, decimal_places=4)
-    readings = PhysicalProgress.objects.filter(boq_item=OuterRef('pk'))
+    readings = PhysicalProgress.objects.filter(
+        boq_item=OuterRef('pk'), approved_date__isnull=False)
     if as_of is not None:
         readings = readings.filter(record_date__lte=as_of)
     latest_qty = readings.order_by('-record_date', '-created_at').values('actual_qty_completed')[:1]
@@ -157,15 +160,20 @@ def physical_progress_bulk(contracts, as_of=None):
 
 def financial_progress(contract, as_of=None):
     certificates = contract.ipcs.all()
+    # approved IPCs only — pending certificates are not committed to the totals
     if as_of is not None:
         certified = sum(
             (c.certified_amount or ZERO) for c in certificates
-            if c.ipc_date and c.ipc_date <= as_of
+            if c.approved_date is not None and c.ipc_date and c.ipc_date <= as_of
         ) or ZERO
     elif 'ipcs' in getattr(contract, '_prefetched_objects_cache', {}):
-        certified = sum((c.certified_amount or ZERO) for c in certificates) or ZERO
+        certified = sum(
+            (c.certified_amount or ZERO) for c in certificates
+            if c.approved_date is not None
+        ) or ZERO
     else:
-        certified = certificates.aggregate(total=Sum('certified_amount'))['total'] or ZERO
+        certified = certificates.filter(approved_date__isnull=False).aggregate(
+            total=Sum('certified_amount'))['total'] or ZERO
     amount = contract.contract_amount or ZERO
     raw = certified / amount * HUNDRED if amount else None
     return {

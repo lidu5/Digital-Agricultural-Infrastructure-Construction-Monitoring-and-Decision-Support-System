@@ -3,6 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import {
   Globe, FolderOpen, FileText, Activity,
   AlertCircle, Users, LogOut, PanelLeftClose, PanelLeftOpen, CalendarDays, ClipboardList,
+  ClipboardCheck,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import logo from '../assets/Moa picture.png'
@@ -25,6 +26,8 @@ const BASE_SECTIONS = [
   },
 ]
 
+const APPROVALS_ITEM = { to: '/approvals', label: 'Approvals', icon: ClipboardCheck }
+
 const ADMIN_SECTION = {
   title: 'Administration',
   items: [
@@ -36,6 +39,7 @@ const ADMIN_SECTION = {
 const ROLE_LABELS = {
   admin: 'System Administrator',
   regional_manager: 'Regional Manager',
+  engineer: 'Engineer',
   national_viewer: 'National Viewer',
 }
 
@@ -43,7 +47,7 @@ export default function Layout({ children }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('dss-collapsed') === '1')
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { user, logout, hasPermission } = useAuth()
+  const { user, logout, hasPermission, canApprove } = useAuth()
 
   const handleLogout = () => {
     logout()
@@ -55,7 +59,12 @@ export default function Layout({ children }) {
   }, [collapsed])
 
   // Admin menu only for admins (same rule as the old layout)
-  const sections = hasPermission('admin') ? [...BASE_SECTIONS, ADMIN_SECTION] : BASE_SECTIONS
+  const baseSections = canApprove
+    ? BASE_SECTIONS.map((s) => (
+        s.title === 'Operations' ? { ...s, items: [...s.items, APPROVALS_ITEM] } : s
+      ))
+    : BASE_SECTIONS
+  const sections = hasPermission('admin') ? [...baseSections, ADMIN_SECTION] : baseSections
   const nav = sections.flatMap((s) => s.items)
 
   const current = nav.find((n) => (n.end ? pathname === n.to : pathname.startsWith(n.to)))

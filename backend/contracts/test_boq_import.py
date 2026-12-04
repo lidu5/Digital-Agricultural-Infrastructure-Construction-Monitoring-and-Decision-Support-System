@@ -351,7 +351,8 @@ class ImportServiceTests(TestCase):
         self.do_import()
         item = BOQItem.objects.get(contract=self.contract, item_no='1.1.3')
         PhysicalProgress.objects.create(boq_item=item, record_date=date(2026, 3, 1),
-                                        actual_qty_completed=D('10'), recorded_by=self.user)
+                                        actual_qty_completed=D('10'), recorded_by=self.user,
+                                        approved_date=date(2026, 3, 1))
         self.assertTrue(replacement_status(self.contract)['blocked'])
         with self.assertRaisesMessage(BOQImportError, 'physical progress'):
             self.do_import(replace=True)
@@ -546,7 +547,8 @@ class ImportApiTests(TestCase):
         self.client.post(self.url('confirm'), self.upload(), format='multipart')
         item = BOQItem.objects.get(contract=self.contract, item_no='1.1.3')
         PhysicalProgress.objects.create(boq_item=item, record_date=date(2026, 3, 1),
-                                        actual_qty_completed=D('5'), recorded_by=self.admin)
+                                        actual_qty_completed=D('5'), recorded_by=self.admin,
+                                        approved_date=date(2026, 3, 1))
         response = self.client.post(self.url('confirm'), self.upload(replace='true'), format='multipart')
         self.assertEqual(response.status_code, 409)
         self.assertIn('physical progress', response.data['detail'])

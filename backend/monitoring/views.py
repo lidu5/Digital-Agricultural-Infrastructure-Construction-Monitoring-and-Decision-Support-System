@@ -51,7 +51,7 @@ class ProgressRecordViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -108,7 +108,7 @@ class IssueViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -127,7 +127,7 @@ class DocumentViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -146,7 +146,7 @@ class AlertViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -173,7 +173,7 @@ class NationalDashboardView(APIView):
         user = request.user
 
         projects = Project.objects.select_related('region', 'program').all()
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             projects = projects.filter(region=user.region)
 
         # Latest progress record per project — for staleness and the
@@ -245,7 +245,7 @@ class NationalDashboardView(APIView):
 
         # ---- Region comparison cards -------------------------------------
         regions = Region.objects.all().order_by('name')
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             regions = regions.filter(pk=user.region_id)
 
         region_cards = [
@@ -260,7 +260,7 @@ class NationalDashboardView(APIView):
         prev_month_end = month_start - datetime.timedelta(days=1)
         prev_month_start = prev_month_end.replace(day=1)
         cert_qs = ProgressRecord.objects.filter(project__in=projects)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             cert_qs = cert_qs.filter(project__region=user.region)
         certified_current = cert_qs.filter(
             record_date__gte=month_start

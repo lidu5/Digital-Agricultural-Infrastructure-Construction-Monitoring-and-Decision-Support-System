@@ -26,7 +26,7 @@ class ProjectViewSet(AuditLogMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = Project.objects.all()
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(region=user.region)
         params = self.request.query_params
         if params.get('region'):
@@ -39,7 +39,7 @@ class ProjectViewSet(AuditLogMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         user = self.request.user
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             instance = serializer.save(region=user.region)
         else:
             instance = serializer.save()
@@ -155,6 +155,6 @@ class ProjectMilestoneViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs

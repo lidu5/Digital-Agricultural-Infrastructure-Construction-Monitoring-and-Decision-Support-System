@@ -23,8 +23,11 @@ export default function ContractDetail() {
   const { id } = useParams()
   const location = useLocation()
   const ipcDeepLinkHandled = useRef(false)
-  const { isAdmin, isRegionalManager } = useAuth()
+  const { isAdmin, isRegionalManager, isEngineer, canApprove } = useAuth()
   const canEdit = isAdmin || isRegionalManager
+  // engineers may submit IPCs and progress readings; those stay pending until a manager approves
+  const canSubmit = canEdit || isEngineer
+  const canChangeRecord = (rec) => canEdit || (isEngineer && !rec.approved_date)
   const [contract, setContract] = useState(null)
   const [variationOrders, setVariationOrders] = useState([])
   const [extensionsOfTime, setExtensionsOfTime] = useState([])
@@ -96,6 +99,19 @@ export default function ContractDetail() {
       setPendingIPCBreakdown(ipc)
     }
   }, [ipcs, location.search])
+
+  const handleApprove = async (endpoint, itemId, label) => {
+    try {
+      await api.patch(`/contracts/${endpoint}/${itemId}/`, {
+        approved_date: new Date().toISOString().slice(0, 10),
+      })
+      loadData()
+      setBoqRefreshKey((k) => k + 1)
+    } catch (err) {
+      console.error(`Failed to approve ${label}:`, err)
+      alert(`Failed to approve ${label}.`)
+    }
+  }
 
   const handleDelete = async (endpoint, itemId, label) => {
     if (!window.confirm(`Delete this ${label}? This cannot be undone.`)) return
@@ -563,7 +579,7 @@ export default function ContractDetail() {
           <CardHeader>
             <div className="flex justify-between items-center">
               <CardTitle>Interim Payment Certificates (IPCs)</CardTitle>
-              {canEdit && (
+              {canSubmit && (
                 <Button size="sm" onClick={() => { setEditingIPC(null); setShowIPCForm(true) }}>
                   <Plus className="w-4 h-4 mr-2" />
                   Add IPC
@@ -582,7 +598,8 @@ export default function ContractDetail() {
                   <TableHead>Retention</TableHead>
                   <TableHead>Adv. Deduction</TableHead>
                   <TableHead>BOQ</TableHead>
-                  {canEdit && <TableHead></TableHead>}
+                  <TableHead>Approval</TableHead>
+                  {canSubmit && <TableHead></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -617,18 +634,44 @@ export default function ContractDetail() {
                         {ipc.boq_status === 'complete' ? 'matched' : ipc.boq_status || 'pending'}
                       </span>
                     </TableCell>
-                    {canEdit && (
+                    <TableCell>
+                      {ipc.approved_date ? (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700"
+                          title={ipc.approved_by_name ? `Approved by ${ipc.approved_by_name} on ${ipc.approved_date}` : `Approved ${ipc.approved_date}`}
+                        >
+                          approved{ipc.approved_by_name ? ` · ${ipc.approved_by_name}` : ''}
+                        </span>
+                      ) : ipc.rejection_reason ? (
+                        <div title={`Sent back by ${ipc.rejected_by_name || 'manager'}`}>
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">rejected</span>
+                          <div className="text-xs text-red-700 mt-1 max-w-xs">{ipc.rejection_reason}</div>
+                        </div>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">pending approval</span>
+                      )}
+                    </TableCell>
+                    {canSubmit && (
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" title="BOQ breakdown" onClick={() => setPendingIPCBreakdown(ipc)}>
-                            <BarChart2 className="w-4 h-4 text-blue-500" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => { setEditingIPC(ipc); setShowIPCForm(true) }}>
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => handleDelete('ipcs', ipc.ipc_id, 'IPC')}>
-                            <Trash2 className="w-4 h-4 text-red-600" />
-                          </Button>
+                          {canApprove && !ipc.approved_date && (
+                            <Button variant="outline" size="sm" onClick={() => handleApprove('ipcs', ipc.ipc_id, 'IPC')}>
+                              Approve
+                            </Button>
+                          )}
+                          {canChangeRecord(ipc) && (
+                            <>
+                              <Button variant="ghost" size="sm" title="BOQ breakdown" onClick={() => setPendingIPCBreakdown(ipc)}>
+                                <BarChart2 className="w-4 h-4 text-blue-500" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => { setEditingIPC(ipc); setShowIPCForm(true) }}>
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => handleDelete('ipcs', ipc.ipc_id, 'IPC')}>
+                                <Trash2 className="w-4 h-4 text-red-600" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     )}
@@ -765,6 +808,7 @@ export default function ContractDetail() {
             contractId={id}
             contract={contract}
             canEdit={canEdit}
+            canRecordProgress={canSubmit}
             onAddPhysicalProgress={() => {
               setPreselectPhysicalItem(null)
               setEditingPhysicalRecord(null)
@@ -787,7 +831,8 @@ export default function ContractDetail() {
                       <TableHead className="text-right">Qty Completed</TableHead>
                       <TableHead className="text-right">Qty %</TableHead>
                       <TableHead className="text-right">Physical %</TableHead>
-                      {canEdit && <TableHead />}
+                      <TableHead>Approval</TableHead>
+                      {canSubmit && <TableHead />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -807,20 +852,48 @@ export default function ContractDetail() {
                         <TableCell className="text-right tabular-nums">
                           {parseFloat(rec.physical_progress_pct || 0).toFixed(4)}%
                         </TableCell>
-                        {canEdit && (
+                        <TableCell>
+                          {rec.approved_date ? (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700"
+                              title={rec.approved_by_name ? `Approved by ${rec.approved_by_name} on ${rec.approved_date}` : `Approved ${rec.approved_date}`}
+                            >
+                              approved{rec.approved_by_name ? ` · ${rec.approved_by_name}` : ''}
+                            </span>
+                          ) : rec.rejection_reason ? (
+                            <div title={`Sent back by ${rec.rejected_by_name || 'manager'}`}>
+                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">rejected</span>
+                              <div className="text-xs text-red-700 mt-1 max-w-xs">{rec.rejection_reason}</div>
+                            </div>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">pending approval</span>
+                          )}
+                        </TableCell>
+                        {canSubmit && (
                           <TableCell>
                             <div className="flex gap-1">
-                              <Button variant="ghost" size="sm" onClick={() => {
-                                setEditingPhysicalRecord(rec)
-                                setShowPhysicalProgressForm(true)
-                              }}>
-                                <Pencil className="w-4 h-4" />
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={() =>
-                                handleDelete('physical-progress', rec.progress_id, 'progress record')
-                              }>
-                                <Trash2 className="w-4 h-4 text-red-500" />
-                              </Button>
+                              {canApprove && !rec.approved_date && (
+                                <Button variant="outline" size="sm" onClick={() =>
+                                  handleApprove('physical-progress', rec.progress_id, 'progress record')
+                                }>
+                                  Approve
+                                </Button>
+                              )}
+                              {canChangeRecord(rec) && (
+                                <>
+                                  <Button variant="ghost" size="sm" onClick={() => {
+                                    setEditingPhysicalRecord(rec)
+                                    setShowPhysicalProgressForm(true)
+                                  }}>
+                                    <Pencil className="w-4 h-4" />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" onClick={() =>
+                                    handleDelete('physical-progress', rec.progress_id, 'progress record')
+                                  }>
+                                    <Trash2 className="w-4 h-4 text-red-500" />
+                                  </Button>
+                                </>
+                              )}
                             </div>
                           </TableCell>
                         )}

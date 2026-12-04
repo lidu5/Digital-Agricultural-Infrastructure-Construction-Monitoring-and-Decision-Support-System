@@ -9,6 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from audit.mixins import AuditLogMixin
 from .models import (
@@ -191,7 +192,7 @@ class ContractViewSet(AuditLogMixin, viewsets.ModelViewSet):
         if project_id:
             qs = qs.filter(project_id=project_id)
 
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             # Regional managers can only see contracts for projects in their region
             return qs.filter(project__region=user.region)
         
@@ -233,7 +234,7 @@ class ContractChildViewSet(AuditLogMixin, viewsets.ModelViewSet):
         if contract_id:
             qs = qs.filter(contract_id=contract_id)
 
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(contract__project__region=user.region)
 
         return qs
@@ -326,7 +327,7 @@ class BOQSectionViewSet(BOQLockMixin, AuditLogMixin, viewsets.ModelViewSet):
         contract_id = self.request.query_params.get('contract')
         if contract_id:
             qs = qs.filter(contract_id=contract_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(contract__project__region=user.region)
         return qs
 
@@ -344,7 +345,7 @@ class BOQItemViewSet(BOQLockMixin, AuditLogMixin, viewsets.ModelViewSet):
         section_id = self.request.query_params.get('section')
         if section_id:
             qs = qs.filter(section_id=section_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(contract__project__region=user.region)
         return qs
 
@@ -364,7 +365,7 @@ class PhysicalProgressViewSet(AuditLogMixin, viewsets.ModelViewSet):
         boq_item_id = self.request.query_params.get('boq_item')
         if boq_item_id:
             qs = qs.filter(boq_item_id=boq_item_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(boq_item__contract__project__region=user.region)
         return qs
 
@@ -372,6 +373,131 @@ class PhysicalProgressViewSet(AuditLogMixin, viewsets.ModelViewSet):
         from audit.mixins import AuditAction, _snapshot, _write_log
         instance = serializer.save(recorded_by=self.request.user)
         _write_log(self.request, AuditAction.CREATE, instance, _snapshot(instance))
+
+
+class PendingApprovalsView(APIView):
+    """
+    GET  /contracts/pending-approvals/          -> pending IPCs + physical readings
+    POST /contracts/pending-approvals/          -> approve the listed ids
+
+    Managers see their region, admins see everything; everyone else is refused.
+    Approving goes through the normal serializers so the same validation and
+    approver stamping apply as when approving a single record.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _check_role(self, request):
+        if request.user.role not in ('admin', 'regional_manager'):
+            raise PermissionDenied('Only managers can review pending approvals.')
+
+    def _scoped(self, request):
+        # rejected items wait for the engineer to correct them, so they leave the queue
+        ipcs = IPC.objects.filter(
+            approved_date__isnull=True, rejection_reason=''
+        ).select_related('contract', 'contract__project', 'approved_by')
+        readings = PhysicalProgress.objects.filter(
+            approved_date__isnull=True, rejection_reason=''
+        ).select_related(
+            'boq_item', 'boq_item__contract', 'boq_item__contract__project', 'recorded_by')
+        if request.user.role == 'regional_manager':
+            ipcs = ipcs.filter(contract__project__region=request.user.region)
+            readings = readings.filter(
+                boq_item__contract__project__region=request.user.region)
+        return ipcs, readings
+
+    def get(self, request):
+        self._check_role(request)
+        ipcs, readings = self._scoped(request)
+        return Response({
+            'ipcs': [{
+                'id': str(i.pk),
+                'contract_id': str(i.contract_id),
+                'contract_number': i.contract.contract_number,
+                'ipc_number': i.ipc_number,
+                'ipc_date': i.ipc_date,
+                'certified_amount': i.certified_amount,
+            } for i in ipcs.order_by('contract__contract_number', 'sequence')],
+            'physical_progress': [{
+                'id': str(p.pk),
+                'contract_id': str(p.boq_item.contract_id),
+                'contract_number': p.boq_item.contract.contract_number,
+                'item_no': p.boq_item.item_no,
+                'description': p.boq_item.description,
+                'unit': p.boq_item.unit,
+                'record_date': p.record_date,
+                'actual_qty_completed': p.actual_qty_completed,
+                'recorded_by_name': p.recorded_by.full_name if p.recorded_by else None,
+            } for p in readings.order_by(
+                'boq_item__contract__contract_number', 'boq_item__item_no', 'record_date')],
+        })
+
+    def post(self, request):
+        from datetime import date
+        from audit.mixins import AuditAction, _diff, _snapshot, _write_log
+
+        self._check_role(request)
+        ipcs, readings = self._scoped(request)
+        approved, failed = [], []
+        today = date.today().isoformat()
+
+        batches = (
+            ('ipcs', ipcs, IPCSerializer),
+            ('physical_progress', readings, PhysicalProgressSerializer),
+        )
+        for key, queryset, serializer_class in batches:
+            ids = request.data.get(key) or []
+            # oldest first so cumulative-quantity checks see earlier readings approved
+            order = ('sequence',) if key == 'ipcs' else ('record_date',)
+            for obj in queryset.filter(pk__in=ids).order_by(*order):
+                old = _snapshot(obj)
+                serializer = serializer_class(
+                    obj, data={'approved_date': today}, partial=True,
+                    context={'request': request})
+                if not serializer.is_valid():
+                    failed.append({'type': key, 'id': str(obj.pk), 'errors': serializer.errors})
+                    continue
+                instance = serializer.save()
+                diff = _diff(old, _snapshot(instance))
+                if diff:
+                    _write_log(request, AuditAction.UPDATE, instance, diff)
+                approved.append({'type': key, 'id': str(obj.pk)})
+
+        return Response({'approved': approved, 'failed': failed})
+
+
+class RejectPendingView(PendingApprovalsView):
+    """
+    POST /contracts/pending-approvals/reject/ {ipcs: [...], physical_progress: [...], reason}
+
+    Sends pending records back to the engineer with a reason. They stay pending
+    (never counted); an engineer edit puts them back in the queue.
+    """
+    http_method_names = ['post', 'options']
+
+    def post(self, request):
+        from django.utils import timezone
+        from audit.mixins import AuditAction, _diff, _snapshot, _write_log
+
+        self._check_role(request)
+        reason = str(request.data.get('reason') or '').strip()
+        if not reason:
+            return Response({'reason': 'A reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        ipcs, readings = self._scoped(request)
+        rejected = []
+        for key, queryset in (('ipcs', ipcs), ('physical_progress', readings)):
+            ids = request.data.get(key) or []
+            for obj in queryset.filter(pk__in=ids):
+                old = _snapshot(obj)
+                obj.rejection_reason = reason
+                obj.rejected_by = request.user
+                obj.rejected_at = timezone.now()
+                obj.save()
+                diff = _diff(old, _snapshot(obj))
+                if diff:
+                    _write_log(request, AuditAction.UPDATE, obj, diff)
+                rejected.append({'type': key, 'id': str(obj.pk)})
+        return Response({'rejected': rejected})
 
 
 class IPCLineItemViewSet(AuditLogMixin, viewsets.ModelViewSet):
@@ -392,7 +518,7 @@ class IPCLineItemViewSet(AuditLogMixin, viewsets.ModelViewSet):
         boq_item_id = self.request.query_params.get('boq_item')
         if boq_item_id:
             qs = qs.filter(boq_item_id=boq_item_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             qs = qs.filter(boq_item__contract__project__region=user.region)
         return qs
 

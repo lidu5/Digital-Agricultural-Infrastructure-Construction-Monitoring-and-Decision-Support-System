@@ -369,7 +369,7 @@ function ItemRow({ item, depth, canEdit, onEdit, onDelete }) {
 }
 
 // ─── Main BOQTab component ─────────────────────────────────────────────────
-export default function BOQTab({ contractId, contract, canEdit, onAddPhysicalProgress }) {
+export default function BOQTab({ contractId, contract, canEdit, canRecordProgress, onAddPhysicalProgress }) {
   const lockedAt = contract?.boq_locked_at
   const boqLocked = !!lockedAt
   const canEditBoq = canEdit && !boqLocked
@@ -464,7 +464,7 @@ export default function BOQTab({ contractId, contract, canEdit, onAddPhysicalPro
               </Button>
             </>
           )}
-          {canEdit && onAddPhysicalProgress && (
+          {(canRecordProgress ?? canEdit) && onAddPhysicalProgress && (
             <Button size="sm" variant="secondary" onClick={onAddPhysicalProgress}>
               <Plus className="w-4 h-4 mr-1" />
               Record Progress

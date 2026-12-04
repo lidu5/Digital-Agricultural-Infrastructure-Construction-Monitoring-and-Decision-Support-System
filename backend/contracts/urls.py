@@ -1,3 +1,4 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
@@ -10,6 +11,8 @@ from .views import (
     BOQItemViewSet,
     PhysicalProgressViewSet,
     IPCLineItemViewSet,
+    PendingApprovalsView,
+    RejectPendingView,
 )
 
 router = DefaultRouter()
@@ -30,4 +33,7 @@ router.register(r"physical-progress", PhysicalProgressViewSet, basename="physica
 router.register(r"ipc-line-items", IPCLineItemViewSet, basename="ipc-line-item")
 
 
-urlpatterns = router.urls
+urlpatterns = [
+    path("pending-approvals/", PendingApprovalsView.as_view(), name="pending-approvals"),
+    path("pending-approvals/reject/", RejectPendingView.as_view(), name="pending-approvals-reject"),
+] + router.urls

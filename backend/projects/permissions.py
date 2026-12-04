@@ -16,6 +16,7 @@ class ProjectPermission(permissions.BasePermission):
     """
     Admin          -> full access to everything.
     Regional Mgr   -> full CRUD, but only within their own region.
+    Engineer       -> read-only within their own region.
     National Viewer-> read everything; may PATCH only 'priority_level'.
     """
 
@@ -29,6 +30,9 @@ class ProjectPermission(permissions.BasePermission):
 
         if user.role == 'regional_manager':
             return True  # narrowed to their own region in get_queryset / object check
+
+        if user.role == 'engineer':
+            return request.method in permissions.SAFE_METHODS
 
         if user.role == 'national_viewer':
             if request.method in permissions.SAFE_METHODS:
@@ -48,6 +52,9 @@ class ProjectPermission(permissions.BasePermission):
 
         if user.role == 'regional_manager':
             return obj.region_id == user.region_id
+
+        if user.role == 'engineer':
+            return request.method in permissions.SAFE_METHODS and obj.region_id == user.region_id
 
         if user.role == 'national_viewer':
             if request.method in permissions.SAFE_METHODS:
