@@ -133,20 +133,21 @@ export default function ContractDetail() {
     return <div className="text-center py-12">Contract not found</div>
   }
 
-  const totalCertified = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.certified_amount || 0), 0)
-  const totalPaid = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.paid_amount || 0), 0)
-  const totalRetention = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.retention_amount || 0), 0)
-  const totalAdvanceDeduction = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.advance_deduction || 0), 0)
+  // pending (unapproved) IPCs never count toward any contract figure
+  const approvedIpcs = ipcs.filter((ipc) => ipc.approved_date)
+  const totalCertified = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.certified_amount || 0), 0)
+  const totalPaid = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.paid_amount || 0), 0)
+  const totalRetention = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.retention_amount || 0), 0)
+  const totalAdvanceDeduction = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.advance_deduction || 0), 0)
   const totalDeductions = totalRetention + totalAdvanceDeduction
   const netPayable = totalCertified - totalDeductions
   const outstandingPayable = netPayable - totalPaid
   const contractValue = parseFloat(contract.revised_contract_amount || contract.contract_amount || 0)
   const remainingToCertify = contractValue - totalCertified
   const advanceBalance = parseFloat(contract.advance_payment_amount || 0) - totalAdvanceDeduction
-  const contractAmount = parseFloat(contract.contract_amount || 0)
   const approvedVoTotal = parseFloat(contract.approved_variation_orders_total || 0)
-  const financialProgressPct = contractAmount > 0 ? Math.min((totalCertified / contractAmount) * 100, 100) : parseFloat(contract.financial_progress_pct || 0)
-  const financialExceeded = contractAmount > 0 && totalCertified > contractAmount
+  const financialProgressPct = parseFloat(contract.financial_progress_pct || 0)
+  const financialExceeded = !!contract.financial_pct_exceeded
 
   const etb = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'ETB', minimumFractionDigits: 0 }).format(n)
   const Row = ({ label, value, plain, valueClass = 'text-slate-900' }) => (
@@ -334,9 +335,9 @@ export default function ContractDetail() {
                   <div className="bg-blue-500 h-2.5 rounded-full transition-all" style={{ width: `${financialProgressPct}%` }} />
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Σ IPC certified ÷ contract amount — variations not included
+                  Σ approved IPC certified ÷ current contract value (original + approved variations)
                   {approvedVoTotal > 0 && <span className="block">Approved variations total: {etb(approvedVoTotal)}</span>}
-                  {financialExceeded && <span className="block text-amber-600 font-medium">Certified exceeds the contract amount</span>}
+                  {financialExceeded && <span className="block text-amber-600 font-medium">Certified exceeds the current contract value</span>}
                 </p>
               </div>
 

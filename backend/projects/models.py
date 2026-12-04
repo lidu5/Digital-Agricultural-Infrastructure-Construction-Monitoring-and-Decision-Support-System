@@ -141,14 +141,13 @@ class Project(models.Model):
 
         Physical % is weighted by contract current value so a bigger
         contract counts more; financial % is total certified / total
-        contract_amount (ex-VAT, variations excluded), capped at 100
-        and flagged when exceeded. Returns Decimal-or-None per key so
+        current value (ex-VAT, original amount + approved variations),
+        capped at 100 and flagged when exceeded. Returns Decimal-or-None per key so
         callers can fall back to reported ProgressRecord data.
         """
         from contracts.services.boq_progress import physical_progress
 
         total_value = Decimal('0')
-        total_amount = Decimal('0')
         total_certified = Decimal('0')
         total_variations = Decimal('0')
         weighted_phys = Decimal('0')
@@ -162,7 +161,6 @@ class Project(models.Model):
                 ends.append(end)
             value = c.current_value() or Decimal('0')
             total_value += value
-            total_amount += c.contract_amount or Decimal('0')
             total_certified += c.certified_total() or Decimal('0')
             total_variations += c.approved_vo_total()
             phys = physical_progress(c, as_of=as_of)['physical_pct']
@@ -180,8 +178,8 @@ class Project(models.Model):
 
         financial = None
         financial_exceeded = False
-        if total_amount:
-            raw_financial = total_certified / total_amount * 100
+        if total_value:
+            raw_financial = total_certified / total_value * 100
             financial = round(min(raw_financial, Decimal('100')), 2)
             financial_exceeded = raw_financial > 100
 

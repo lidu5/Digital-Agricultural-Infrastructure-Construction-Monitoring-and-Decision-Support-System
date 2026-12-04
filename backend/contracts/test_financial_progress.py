@@ -1,8 +1,8 @@
 """
 Phase 5 — financial progress reconciliation.
 
-financial % = sum(IPC.certified_amount) / Contract.contract_amount
-(original amount, approved variation orders NOT included), capped at 100
+financial % = sum(approved IPC.certified_amount) / Contract.current_value()
+(original amount + approved variation orders), capped at 100
 and flagged when exceeded. Per-line financial progress counts only
 reconciled (complete) IPCs; the rest is reported as unreconciled.
 """
@@ -41,11 +41,10 @@ class ContractSerializerFinancialTests(TestCase):
             contract=self.contract, vo_number='VO1',
             value=D('400000'), approved_date=date(2026, 3, 1))
 
-    def test_financial_pct_uses_contract_amount_not_current_value(self):
+    def test_financial_pct_uses_current_value_including_approved_variations(self):
         data = ContractSerializer(self.contract).data
-        # 1,487,000 / 2,600,000 = 57.19 — the approved VO (400,000) must NOT
-        # widen the denominator (that would give 49.57).
-        self.assertEqual(D(data['financial_progress_pct']), D('57.19'))
+        # 1,487,000 / (2,600,000 + 400,000 approved VO) = 49.57
+        self.assertEqual(D(data['financial_progress_pct']), D('49.57'))
         self.assertEqual(D(data['approved_variation_orders_total']), D('400000'))
         self.assertFalse(data['financial_pct_exceeded'])
 
@@ -64,9 +63,9 @@ class ContractSerializerFinancialTests(TestCase):
         self.assertEqual(data['ipcs_boq_pending_count'], 1)   # IPC3 still pending
         self.assertEqual(data['ipcs_boq_mismatch_count'], 1)
 
-    def test_progress_snapshot_uses_contract_amount(self):
+    def test_progress_snapshot_uses_current_value(self):
         snap = self.contract.progress_snapshot()
-        self.assertEqual(snap['contract_amount'], D('2600000.00'))
+        self.assertEqual(snap['contract_amount'], D('3000000.00'))
         self.assertEqual(snap['certified_amount'], D('1487000.00'))
 
 
@@ -133,9 +132,9 @@ class ContractLevelCountsAllIPCsTests(TestCase):
 
 class OverContractAmountTests(TestCase):
     """
-    Certified totals above the contract amount (made legal by an approved
-    variation order): the figure caps at 100% with the flag set, the IPC
-    save is NOT blocked, and existing ProgressRecord snapshots are frozen.
+    Certified totals above the original contract amount (made legal by an
+    approved variation order) are measured against the current value, the
+    IPC save is NOT blocked, and existing ProgressRecord snapshots are frozen.
     """
     def setUp(self):
         from monitoring.models import ProgressRecord
@@ -153,9 +152,10 @@ class OverContractAmountTests(TestCase):
             certified_amount=D('50000'), contract_amount_snapshot=D('100000'),
             total_contract_quantity=D('100'), actual_quantity_completed=D('10'))
 
-    def test_over_amount_caps_flags_saves_and_keeps_snapshots(self):
+    def test_over_original_amount_saves_and_keeps_snapshots(self):
         # IPC taking certified to 120,000 — above contract_amount (100,000)
         # but below the revised value (150,000), so the save must pass.
+        # 120,000 / 150,000 = 80% — not over the current value.
         response = self.client.post('/api/contracts/ipcs/', {
             'contract': str(self.contract.pk), 'ipc_number': 'IPC1',
             'certified_amount': '120000',
@@ -163,8 +163,8 @@ class OverContractAmountTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
 
         data = ContractSerializer(self.contract).data
-        self.assertEqual(D(data['financial_progress_pct']), D('100.00'))
-        self.assertTrue(data['financial_pct_exceeded'])
+        self.assertEqual(D(data['financial_progress_pct']), D('80.00'))
+        self.assertFalse(data['financial_pct_exceeded'])
 
         # existing snapshot is a point-in-time record — unchanged
         self.record.refresh_from_db()
@@ -221,11 +221,12 @@ class ContractListQueryCountTests(TestCase):
         self.assertEqual(row['ipcs_boq_pending_count'], 1)
         self.assertEqual(row['ipcs_boq_mismatch_count'], 1)
         self.assertEqual(D(row['approved_variation_orders_total']), D('5000'))
-        self.assertEqual(D(row['financial_progress_pct']), D('50.00'))
+        # 50,000 certified / (100,000 + 5,000 approved VO)
+        self.assertEqual(D(row['financial_progress_pct']), D('47.62'))
 
 
 class ProjectRollupTests(TestCase):
-    def test_measured_progress_uses_contract_amount_and_flags(self):
+    def test_measured_progress_uses_current_value_and_flags(self):
         project = make_project()
         contract = make_contract('2600000.00', project=project)
         make_ipc(contract, 'IPC1', '1487000')
@@ -234,7 +235,7 @@ class ProjectRollupTests(TestCase):
             value=D('400000'), approved_date=date(2026, 3, 1))
 
         measured = project.measured_progress()
-        self.assertEqual(measured['financial'], D('57.19'))  # not /3,000,000
+        self.assertEqual(measured['financial'], D('49.57'))  # / 3,000,000 current value
         self.assertFalse(measured['financial_exceeded'])
         self.assertEqual(measured['approved_variation_orders_total'], D('400000'))
 

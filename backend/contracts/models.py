@@ -154,7 +154,7 @@ class Contract(models.Model):
         return {
             'physical_pct': physical_pct,
             'certified_amount': self.certified_total(),
-            'contract_amount': self.contract_amount,
+            'contract_amount': self.current_value(),
             'elapsed_duration_days': elapsed,
             'total_duration_days': total_days,
         }

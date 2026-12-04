@@ -370,7 +370,7 @@ class ContractSerializer(serializers.ModelSerializer):
         return self._financial(obj)['exceeds_contract_amount']
 
     def get_approved_variation_orders_total(self, obj):
-        return self._financial(obj)['excluded_variation_orders']
+        return self._financial(obj)['approved_variation_orders']
 
     def get_ipcs_boq_pending_count(self, obj):
         if 'ipcs' in getattr(obj, '_prefetched_objects_cache', {}):

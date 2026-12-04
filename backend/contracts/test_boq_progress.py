@@ -149,14 +149,17 @@ class FinancialProgressTests(TestCase):
         self.contract.ipcs.update(retention_amount=D('50000'), advance_deduction=D('100000'))
         self.assertEqual(contract_boq_progress(self.contract)['financial']['financial_pct'], before)
 
-    def test_approved_variation_orders_are_excluded_but_reported(self):
+    def test_approved_variation_orders_widen_the_denominator(self):
         VariationOrder.objects.create(
             contract=self.contract, vo_number='VO1', value=D('400000'), approved_date=date(2026, 3, 1))
         VariationOrder.objects.create(contract=self.contract, vo_number='VO2', value=D('99'))
         self.contract.refresh_from_db()
         financial = contract_boq_progress(self.contract)['financial']
-        self.assertEqual(financial['financial_pct'], D('57.19'))
-        self.assertEqual(financial['excluded_variation_orders'], D('400000'))
+        # only the approved VO counts: 1,487,000 / (2,600,000 + 400,000) = 49.57
+        self.assertEqual(financial['financial_pct'], D('49.57'))
+        self.assertEqual(financial['approved_variation_orders'], D('400000'))
+        self.assertEqual(financial['current_value'], D('3000000.00'))
+        self.assertEqual(financial['contract_amount'], D('2600000.00'))
         self.assertEqual(self.contract.contract_amount, D('2600000.00'))
 
     def test_as_of_counts_only_ipcs_dated_on_or_before(self):

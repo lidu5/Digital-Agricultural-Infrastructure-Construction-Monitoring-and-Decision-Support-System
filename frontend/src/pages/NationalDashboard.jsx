@@ -473,7 +473,7 @@ export default function NationalDashboard() {
           <CardHeader><CardTitle className="text-base">Physical vs Financial Progress by Region</CardTitle></CardHeader>
           <CardContent>
             <RegionChart cards={data.region_cards} />
-            <p className="text-[11px] text-slate-400 mt-1">Financial % is certified ÷ contract amount — variations not included.</p>
+            <p className="text-[11px] text-slate-400 mt-1">Financial % is approved certified ÷ current contract value (original + approved variations).</p>
           </CardContent>
         </Card>
       </div>

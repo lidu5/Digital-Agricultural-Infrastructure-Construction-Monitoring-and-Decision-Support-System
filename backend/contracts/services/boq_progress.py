@@ -12,11 +12,12 @@ Physical progress
   Nothing is rounded until the end, so rounding never accumulates.
 
 Financial progress
-  certified total = sum of each IPC's own certified_amount
-  financial % = certified total / contract_amount (ex-VAT), capped at 100
-  Retention, advance recovery and VAT never enter the calculation. Approved
-  variation orders are not part of the denominator; their total is reported in
-  'excluded_variation_orders'. With `as_of`, only IPCs dated on or before it count.
+  certified total = sum of each approved IPC's own certified_amount
+  financial % = certified total / current value (contract_amount + approved
+  variation orders, ex-VAT), capped at 100
+  Retention, advance recovery and VAT never enter the calculation. The approved
+  variation total is reported in 'approved_variation_orders'. With `as_of`, only
+  IPCs dated on or before it count.
 """
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -174,15 +175,19 @@ def financial_progress(contract, as_of=None):
     else:
         certified = certificates.filter(approved_date__isnull=False).aggregate(
             total=Sum('certified_amount'))['total'] or ZERO
-    amount = contract.contract_amount or ZERO
+    # measured against the current value (original + approved variations);
+    # approved_vo_total is prefetch-aware — free on the contract list
+    approved_variations = contract.approved_vo_total()
+    amount = (contract.contract_amount or ZERO) + approved_variations
     raw = certified / amount * HUNDRED if amount else None
     return {
         'certified_total': certified,
-        'contract_amount': amount,
+        'contract_amount': contract.contract_amount or ZERO,
+        'current_value': amount,
         'financial_pct': _round(min(raw, HUNDRED), PCT2) if raw is not None else None,
         'exceeds_contract_amount': raw is not None and raw > HUNDRED,
-        'excluded_variation_orders': contract.approved_vo_total(),
-    }  # approved_vo_total is prefetch-aware — free on the contract list
+        'approved_variation_orders': approved_variations,
+    }
 
 
 def contract_boq_progress(contract, as_of=None):
