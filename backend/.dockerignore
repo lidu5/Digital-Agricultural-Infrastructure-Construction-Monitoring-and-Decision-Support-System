@@ -1,0 +1,12 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+media/
+private/
+staticfiles/
+*.sqlite3
+db.sqlite3
+*.xlsx

@@ -8,12 +8,18 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SECRET_KEY = env('SECRET_KEY')
 DEBUG = env.bool('DEBUG', default=False)
-ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
-# Point GeoDjango at the GDAL/GEOS DLLs installed alongside PostGIS.
-# Override in .env when PostgreSQL is installed elsewhere (defaults: PostgreSQL 17).
-GDAL_LIBRARY_PATH = env('GDAL_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgdal-35.dll')
-GEOS_LIBRARY_PATH = env('GEOS_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgeos_c.dll')
+# Point GeoDjango at the GDAL/GEOS libraries. On Windows they live in the
+# PostgreSQL install dir (override in .env if installed elsewhere); on Linux
+# the system packages are found automatically and no path is needed.
+if os.name == 'nt':
+    GDAL_LIBRARY_PATH = env('GDAL_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgdal-35.dll')
+    GEOS_LIBRARY_PATH = env('GEOS_LIBRARY_PATH', default=r'C:\Program Files\PostgreSQL\17\bin\libgeos_c.dll')
+else:
+    GDAL_LIBRARY_PATH = env('GDAL_LIBRARY_PATH', default=None)
+    GEOS_LIBRARY_PATH = env('GEOS_LIBRARY_PATH', default=None)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -72,9 +78,7 @@ DATABASES = {
 }
 DATABASES['default']['ENGINE'] = 'django.contrib.gis.db.backends.postgis'
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-]
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=['http://localhost:5173'])
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -83,7 +87,8 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 PRIVATE_FILES_ROOT = os.path.join(BASE_DIR, 'private')

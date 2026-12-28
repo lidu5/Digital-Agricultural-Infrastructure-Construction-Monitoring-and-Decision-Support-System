@@ -1,0 +1,2 @@
+# Keep LF for shell scripts — Windows checkouts default to CRLF which breaks Linux containers
+*.sh text eol=lf
