@@ -15,7 +15,10 @@
  *     ./backend/.env present (they are gitignored — never commit them)
  */
 pipeline {
-    agent any
+     agent {
+        label 'builtin-linux'
+    }
+
 
     environment {
         DEPLOY_HOST = '10.10.20.141'
