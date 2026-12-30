@@ -96,7 +96,7 @@ export default function Monitoring() {
                   <TableHead>Date</TableHead>
                   <TableHead>Project</TableHead>
                   <TableHead>Physical %</TableHead>
-                  <TableHead>Financial %</TableHead>
+                  <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">of current contract value</div></TableHead>
                   <TableHead>Time %</TableHead>
                   <TableHead>Recorded By</TableHead>
                 </TableRow>

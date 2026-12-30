@@ -75,7 +75,7 @@ export default function UserManagement() {
     e.preventDefault()
     const payload = { ...formData }
     
-    if (formData.role !== 'regional_manager') {
+    if (!['regional_manager', 'engineer'].includes(formData.role)) {
       payload.region = null
     }
     
@@ -146,6 +146,7 @@ export default function UserManagement() {
   const roleVariant = {
     admin: 'danger',
     regional_manager: 'warning',
+    engineer: 'success',
     national_viewer: 'info',
   }
 
@@ -253,10 +254,11 @@ export default function UserManagement() {
                   required
                 >
                   <option value="national_viewer">National Viewer</option>
+                  <option value="engineer">Engineer</option>
                   <option value="regional_manager">Regional Bureau Manager</option>
                   <option value="admin">System Administrator</option>
                 </Select>
-                {formData.role === 'regional_manager' && (
+                {['regional_manager', 'engineer'].includes(formData.role) && (
                   <Select
                     label="Region"
                     value={formData.region}

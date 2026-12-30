@@ -46,6 +46,7 @@ class Organization(models.Model):
 
 
 class UserRole(models.TextChoices):
+    ENGINEER = 'engineer', 'Engineer'
     REGIONAL_MANAGER = 'regional_manager', 'Regional Bureau Manager'
     NATIONAL_VIEWER = 'national_viewer', 'National Viewer'
     ADMIN = 'admin', 'System Administrator'
@@ -70,9 +71,10 @@ class UserManager(BaseUserManager):
 
 class User(AbstractBaseUser, PermissionsMixin):
     """
-    Custom user model. Only Regional Bureau Manager is region-scoped —
-    National Viewer and System Administrator see/manage everything, so
-    'region' is nullable and only meaningful for that one role.
+    Custom user model. Regional Bureau Manager and Engineer are
+    region-scoped — National Viewer and System Administrator see/manage
+    everything, so 'region' is nullable and only meaningful for the two
+    region-scoped roles.
     """
     user_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     full_name = models.CharField(max_length=150)
@@ -81,7 +83,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     region = models.ForeignKey(
         Region, on_delete=models.PROTECT, null=True, blank=True,
         related_name='users',
-        help_text="Only applies to Regional Bureau Manager; leave blank for National Viewer / Admin."
+        help_text="Only applies to Regional Bureau Manager and Engineer; leave blank for National Viewer / Admin."
     )
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)  # required for Django admin login
@@ -101,5 +103,5 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def clean(self):
         from django.core.exceptions import ValidationError
-        if self.role == UserRole.REGIONAL_MANAGER and not self.region_id:
-            raise ValidationError("Regional Bureau Manager must have a region assigned.")
+        if self.role in (UserRole.REGIONAL_MANAGER, UserRole.ENGINEER) and not self.region_id:
+            raise ValidationError(f"{self.get_role_display()} must have a region assigned.")

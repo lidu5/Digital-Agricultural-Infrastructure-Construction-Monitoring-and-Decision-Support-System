@@ -58,7 +58,7 @@ export function AuthProvider({ children }) {
   const canAccessProject = (project) => {
     if (!user) return false
     if (user.role === 'admin' || user.role === 'national_viewer') return true
-    if (user.role === 'regional_manager') {
+    if (user.role === 'regional_manager' || user.role === 'engineer') {
       return project.region === user.region
     }
     return false
@@ -83,6 +83,8 @@ export function AuthProvider({ children }) {
     canEditProject,
     isAdmin: user?.role === 'admin',
     isRegionalManager: user?.role === 'regional_manager',
+    isEngineer: user?.role === 'engineer',
+    canApprove: user?.role === 'admin' || user?.role === 'regional_manager',
     isNationalViewer: user?.role === 'national_viewer',
     userRegion: user?.region,
   }

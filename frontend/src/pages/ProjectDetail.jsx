@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, MapPin, Users, Droplet, Calendar, AlertCircle, Plus, Pencil, Trash2 } from 'lucide-react'
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, Popup, LayerGroup, LayersControl } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { useAuth } from '../contexts/AuthContext'
@@ -324,7 +324,7 @@ export default function ProjectDetail() {
                 </div>
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="text-slate-600">Financial Progress</span>
+                    <span className="text-slate-600">Financial Progress <span className="text-[10px] text-slate-400">(of current contract value)</span></span>
                     <span className="font-medium">{project.financial_status_pct}%</span>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-2">
@@ -333,6 +333,12 @@ export default function ProjectDetail() {
                       style={{ width: `${project.financial_status_pct}%` }}
                     />
                   </div>
+                  {Number(project.approved_variation_orders_total || 0) > 0 && (
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Approved variations total: {Number(project.approved_variation_orders_total).toLocaleString()} ETB
+                      {project.financial_pct_exceeded && <span className="text-amber-600 font-medium"> — certified exceeds current contract value</span>}
+                    </p>
+                  )}
                 </div>
                 <div className="pt-4 border-t border-slate-200">
                   <div className="flex justify-between items-center">
@@ -369,11 +375,34 @@ export default function ProjectDetail() {
             <CardContent>
               {hasGps ? (
                 <>
-                  <MapContainer center={projectCoords} zoom={13} style={{ height: '400px', width: '100%' }}>
-                    <TileLayer
-                      attribution='&copy; OpenStreetMap contributors'
-                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    />
+                  <MapContainer
+                    center={[9.0, 40.0]}
+                    zoom={6}
+                    minZoom={6}
+                    maxZoom={18}
+                    maxBounds={[[3, 33], [15, 48]]}
+                    maxBoundsViscosity={1.0}
+                    style={{ height: '520px', width: '100%' }}
+                  >
+                    <LayersControl position="topright">
+                      <LayersControl.BaseLayer checked name="Streets">
+                        <TileLayer
+                          attribution='&copy; OpenStreetMap contributors'
+                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                        />
+                      </LayersControl.BaseLayer>
+                      <LayersControl.BaseLayer name="Satellite">
+                        <LayerGroup>
+                          <TileLayer
+                            attribution="Tiles &copy; Esri"
+                            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                          />
+                          <TileLayer
+                            url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+                          />
+                        </LayerGroup>
+                      </LayersControl.BaseLayer>
+                    </LayersControl>
                     <CircleMarker
                       center={projectCoords}
                       radius={10}
@@ -422,7 +451,7 @@ export default function ProjectDetail() {
                   <Tooltip />
                   <Legend />
                   <Line type="monotone" dataKey="physical" stroke="#3b82f6" name="Physical %" />
-                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial %" />
+                  <Line type="monotone" dataKey="financial" stroke="#16a34a" name="Financial % (of current contract value)" />
                   <Line type="monotone" dataKey="time" stroke="#eab308" name="Time %" />
                 </LineChart>
               </ResponsiveContainer>
@@ -437,7 +466,7 @@ export default function ProjectDetail() {
                   <TableRow>
                     <TableHead>Record Date</TableHead>
                     <TableHead>Physical %</TableHead>
-                    <TableHead>Financial %</TableHead>
+                    <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">of current contract value</div></TableHead>
                     <TableHead>Time %</TableHead>
                     <TableHead>Recorded By</TableHead>
                     {canEdit && <TableHead></TableHead>}

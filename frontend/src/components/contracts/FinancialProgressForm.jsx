@@ -127,14 +127,11 @@ export default function FinancialProgressForm({ contractId, ipcs, preselectedIte
               </Select>
 
               <Input
-                label="Certified Amount (ETB)"
-                type="number"
-                step="0.01"
-                min="0"
-                max={remaining > 0 ? remaining : undefined}
+                label="Certified Amount (ETB) — calculated from quantity × unit rate"
                 value={form.certified_amount_etb}
-                onChange={(e) => setForm({ ...form, certified_amount_etb: e.target.value })}
-                required
+                readOnly
+                className="bg-slate-50 text-slate-500"
+                placeholder="Calculated by the system"
               />
 
               <div>

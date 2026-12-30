@@ -179,7 +179,7 @@ export default function Projects() {
                 <TableHead>Program</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Physical %</TableHead>
-                <TableHead>Financial %</TableHead>
+                <TableHead>Financial %<div className="text-[10px] font-normal text-slate-400">of current contract value</div></TableHead>
                 <TableHead>Priority</TableHead>
                 <TableHead></TableHead>
               </TableRow>

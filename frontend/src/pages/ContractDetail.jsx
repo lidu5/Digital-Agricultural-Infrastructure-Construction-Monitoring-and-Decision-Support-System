@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, FileText, Clock, DollarSign, Plus, Pencil, Trash2, BarChart2 } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { useParams, useLocation, Link } from 'react-router-dom'
+import { ArrowLeft, FileText, Clock, DollarSign, Plus, Pencil, Trash2, BarChart2, AlertTriangle } from 'lucide-react'
 import api from '../api'
 import { useAuth } from '../contexts/AuthContext'
 import Card, { CardContent, CardHeader, CardTitle } from '../components/ui/Card'
@@ -13,14 +13,21 @@ import ExtensionOfTimeForm from '../components/contracts/ExtensionOfTimeForm'
 import IPCForm from '../components/contracts/IPCForm'
 import ClaimForm from '../components/contracts/ClaimForm'
 import BOQTab from '../components/contracts/BOQTab'
+import BOQImportPanel from '../components/contracts/BOQImportPanel'
 import PhysicalProgressForm from '../components/contracts/PhysicalProgressForm'
+import PhysicalProgressScreen from '../components/contracts/PhysicalProgressScreen'
 import FinancialProgressForm from '../components/contracts/FinancialProgressForm'
-import IPCBreakdownForm from '../components/contracts/IPCBreakdownForm'
+import IPCBreakdownScreen from '../components/contracts/IPCBreakdownScreen'
 
 export default function ContractDetail() {
   const { id } = useParams()
-  const { isAdmin, isRegionalManager } = useAuth()
+  const location = useLocation()
+  const ipcDeepLinkHandled = useRef(false)
+  const { isAdmin, isRegionalManager, isEngineer, canApprove } = useAuth()
   const canEdit = isAdmin || isRegionalManager
+  // engineers may submit IPCs and progress readings; those stay pending until a manager approves
+  const canSubmit = canEdit || isEngineer
+  const canChangeRecord = (rec) => canEdit || (isEngineer && !rec.approved_date)
   const [contract, setContract] = useState(null)
   const [variationOrders, setVariationOrders] = useState([])
   const [extensionsOfTime, setExtensionsOfTime] = useState([])
@@ -40,6 +47,7 @@ export default function ContractDetail() {
   const [showContractForm, setShowContractForm] = useState(false)
 
   const [showPhysicalProgressForm, setShowPhysicalProgressForm] = useState(false)
+  const [showPhysicalProgressScreen, setShowPhysicalProgressScreen] = useState(false)
   const [preselectPhysicalItem, setPreselectPhysicalItem] = useState(null)
   const [editingPhysicalRecord, setEditingPhysicalRecord] = useState(null)
   const [showFinancialProgressForm, setShowFinancialProgressForm] = useState(false)
@@ -49,6 +57,7 @@ export default function ContractDetail() {
   const [financialLineItems, setFinancialLineItems] = useState([])
   const [boqRefreshKey, setBoqRefreshKey] = useState(0)
   const [pendingIPCBreakdown, setPendingIPCBreakdown] = useState(null)
+  const [ipcBreakdownPrompt, setIpcBreakdownPrompt] = useState(null)
 
   const loadData = () => {
     setLoading(true)
@@ -78,6 +87,32 @@ export default function ContractDetail() {
     loadData()
   }, [id])
 
+  // /contracts/:id?ipc=<id> — open that IPC's breakdown straight from a reminder link
+  useEffect(() => {
+    if (ipcDeepLinkHandled.current || ipcs.length === 0) return
+    const target = new URLSearchParams(location.search).get('ipc')
+    if (!target) return
+    const ipc = ipcs.find((i) => String(i.ipc_id) === target)
+    if (ipc) {
+      ipcDeepLinkHandled.current = true
+      setActiveTab('payments')
+      setPendingIPCBreakdown(ipc)
+    }
+  }, [ipcs, location.search])
+
+  const handleApprove = async (endpoint, itemId, label) => {
+    try {
+      await api.patch(`/contracts/${endpoint}/${itemId}/`, {
+        approved_date: new Date().toISOString().slice(0, 10),
+      })
+      loadData()
+      setBoqRefreshKey((k) => k + 1)
+    } catch (err) {
+      console.error(`Failed to approve ${label}:`, err)
+      alert(`Failed to approve ${label}.`)
+    }
+  }
+
   const handleDelete = async (endpoint, itemId, label) => {
     if (!window.confirm(`Delete this ${label}? This cannot be undone.`)) return
     try {
@@ -98,17 +133,21 @@ export default function ContractDetail() {
     return <div className="text-center py-12">Contract not found</div>
   }
 
-  const totalCertified = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.certified_amount || 0), 0)
-  const totalPaid = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.paid_amount || 0), 0)
-  const totalRetention = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.retention_amount || 0), 0)
-  const totalAdvanceDeduction = ipcs.reduce((sum, ipc) => sum + parseFloat(ipc.advance_deduction || 0), 0)
+  // pending (unapproved) IPCs never count toward any contract figure
+  const approvedIpcs = ipcs.filter((ipc) => ipc.approved_date)
+  const totalCertified = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.certified_amount || 0), 0)
+  const totalPaid = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.paid_amount || 0), 0)
+  const totalRetention = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.retention_amount || 0), 0)
+  const totalAdvanceDeduction = approvedIpcs.reduce((sum, ipc) => sum + parseFloat(ipc.advance_deduction || 0), 0)
   const totalDeductions = totalRetention + totalAdvanceDeduction
   const netPayable = totalCertified - totalDeductions
-  const unpaidCertified = totalCertified - totalPaid
+  const outstandingPayable = netPayable - totalPaid
   const contractValue = parseFloat(contract.revised_contract_amount || contract.contract_amount || 0)
   const remainingToCertify = contractValue - totalCertified
   const advanceBalance = parseFloat(contract.advance_payment_amount || 0) - totalAdvanceDeduction
-  const financialProgressPct = contractValue > 0 ? Math.min((totalCertified / contractValue) * 100, 100) : parseFloat(contract.financial_progress_pct || 0)
+  const approvedVoTotal = parseFloat(contract.approved_variation_orders_total || 0)
+  const financialProgressPct = parseFloat(contract.financial_progress_pct || 0)
+  const financialExceeded = !!contract.financial_pct_exceeded
 
   const etb = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'ETB', minimumFractionDigits: 0 }).format(n)
   const Row = ({ label, value, plain, valueClass = 'text-slate-900' }) => (
@@ -295,7 +334,11 @@ export default function ContractDetail() {
                 <div className="w-full bg-slate-200 rounded-full h-2.5">
                   <div className="bg-blue-500 h-2.5 rounded-full transition-all" style={{ width: `${financialProgressPct}%` }} />
                 </div>
-                <p className="text-xs text-slate-400 mt-1">Σ IPC certified ÷ {contract.revised_contract_amount ? 'revised ' : ''}contract value</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Σ approved IPC certified ÷ current contract value (original + approved variations)
+                  {approvedVoTotal > 0 && <span className="block">Approved variations total: {etb(approvedVoTotal)}</span>}
+                  {financialExceeded && <span className="block text-amber-600 font-medium">Certified exceeds the current contract value</span>}
+                </p>
               </div>
 
               {/* Contract Value & Remaining */}
@@ -319,7 +362,7 @@ export default function ContractDetail() {
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Payments</p>
                 <Row label="Net Payable (Certified − Deductions)" value={netPayable} />
                 <Row label="Total Paid" value={totalPaid} valueClass="text-green-700 font-semibold" />
-                <Row label="Unpaid Certified" value={unpaidCertified} valueClass={unpaidCertified > 0 ? 'text-orange-600 font-semibold' : 'text-slate-700'} />
+                <Row label="Outstanding Payable (Net Payable − Paid)" value={outstandingPayable} valueClass={outstandingPayable > 0 ? 'text-orange-600 font-semibold' : 'text-slate-700'} />
               </div>
 
               {/* Advance */}
@@ -493,11 +536,51 @@ export default function ContractDetail() {
       )}
 
       {activeTab === 'payments' && (
-        <Card>
+        <>
+          {(Number(contract.ipcs_boq_pending_count) > 0 || Number(contract.ipcs_boq_mismatch_count) > 0) && (
+            <Card className="mb-4 border-amber-200 bg-amber-50/60">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  IPC BOQ reminders
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm text-slate-600 mb-3">
+                  <span className="font-medium text-amber-700">{contract.ipcs_boq_pending_count}</span> breakdown
+                  pending · <span className="font-medium text-red-600">{contract.ipcs_boq_mismatch_count}</span> mismatch
+                </p>
+                <ul className="space-y-1.5">
+                  {ipcs.filter((i) => i.boq_status && i.boq_status !== 'complete').map((ipc) => (
+                    <li key={ipc.ipc_id} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="min-w-0">
+                        <span className="font-medium">{ipc.ipc_number}</span>
+                        <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${
+                          ipc.boq_status === 'mismatch' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {ipc.boq_status}
+                        </span>
+                        <span className="ml-2 text-slate-500">
+                          {etb(parseFloat(ipc.certified_amount || 0))}
+                          {ipc.boq_status === 'mismatch' && ipc.boq_difference
+                            ? ` · off by ${etb(Math.abs(parseFloat(ipc.boq_difference)))}`
+                            : ''}
+                        </span>
+                      </span>
+                      <Button size="sm" variant="outline" onClick={() => setPendingIPCBreakdown(ipc)}>
+                        Open breakdown
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+          <Card>
           <CardHeader>
             <div className="flex justify-between items-center">
               <CardTitle>Interim Payment Certificates (IPCs)</CardTitle>
-              {canEdit && (
+              {canSubmit && (
                 <Button size="sm" onClick={() => { setEditingIPC(null); setShowIPCForm(true) }}>
                   <Plus className="w-4 h-4 mr-2" />
                   Add IPC
@@ -515,7 +598,9 @@ export default function ContractDetail() {
                   <TableHead>Paid Amount</TableHead>
                   <TableHead>Retention</TableHead>
                   <TableHead>Adv. Deduction</TableHead>
-                  {canEdit && <TableHead></TableHead>}
+                  <TableHead>BOQ</TableHead>
+                  <TableHead>Approval</TableHead>
+                  {canSubmit && <TableHead></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -541,18 +626,53 @@ export default function ContractDetail() {
                       {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'ETB', minimumFractionDigits: 0 })
                         .format(ipc.advance_deduction || 0)}
                     </TableCell>
-                    {canEdit && (
+                    <TableCell>
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                        ipc.boq_status === 'complete' ? 'bg-green-100 text-green-700'
+                        : ipc.boq_status === 'mismatch' ? 'bg-red-100 text-red-700'
+                        : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {ipc.boq_status === 'complete' ? 'matched' : ipc.boq_status || 'pending'}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {ipc.approved_date ? (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700"
+                          title={ipc.approved_by_name ? `Approved by ${ipc.approved_by_name} on ${ipc.approved_date}` : `Approved ${ipc.approved_date}`}
+                        >
+                          approved{ipc.approved_by_name ? ` · ${ipc.approved_by_name}` : ''}
+                        </span>
+                      ) : ipc.rejection_reason ? (
+                        <div title={`Sent back by ${ipc.rejected_by_name || 'manager'}`}>
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">rejected</span>
+                          <div className="text-xs text-red-700 mt-1 max-w-xs">{ipc.rejection_reason}</div>
+                        </div>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">pending approval</span>
+                      )}
+                    </TableCell>
+                    {canSubmit && (
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" title="Allocate to BOQ items" onClick={() => setPendingIPCBreakdown(ipc)}>
-                            <BarChart2 className="w-4 h-4 text-blue-500" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => { setEditingIPC(ipc); setShowIPCForm(true) }}>
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => handleDelete('ipcs', ipc.ipc_id, 'IPC')}>
-                            <Trash2 className="w-4 h-4 text-red-600" />
-                          </Button>
+                          {canApprove && !ipc.approved_date && (
+                            <Button variant="outline" size="sm" onClick={() => handleApprove('ipcs', ipc.ipc_id, 'IPC')}>
+                              Approve
+                            </Button>
+                          )}
+                          {canChangeRecord(ipc) && (
+                            <>
+                              <Button variant="ghost" size="sm" title="BOQ breakdown" onClick={() => setPendingIPCBreakdown(ipc)}>
+                                <BarChart2 className="w-4 h-4 text-blue-500" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => { setEditingIPC(ipc); setShowIPCForm(true) }}>
+                                <Pencil className="w-4 h-4" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => handleDelete('ipcs', ipc.ipc_id, 'IPC')}>
+                                <Trash2 className="w-4 h-4 text-red-600" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     )}
@@ -564,7 +684,8 @@ export default function ContractDetail() {
               <p className="text-slate-500 text-center py-12">No payment certificates</p>
             )}
           </CardContent>
-        </Card>
+          </Card>
+        </>
       )}
 
       {activeTab === 'claims' && (
@@ -677,14 +798,22 @@ export default function ContractDetail() {
 
       {activeTab === 'boq' && (
         <>
+          {canEdit && (
+            <BOQImportPanel
+              contract={contract}
+              onImported={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
+            />
+          )}
           <BOQTab
             key={boqRefreshKey}
             contractId={id}
+            contract={contract}
             canEdit={canEdit}
+            canRecordProgress={canSubmit}
             onAddPhysicalProgress={() => {
               setPreselectPhysicalItem(null)
               setEditingPhysicalRecord(null)
-              setShowPhysicalProgressForm(true)
+              setShowPhysicalProgressScreen(true)
             }}
           />
 
@@ -703,7 +832,8 @@ export default function ContractDetail() {
                       <TableHead className="text-right">Qty Completed</TableHead>
                       <TableHead className="text-right">Qty %</TableHead>
                       <TableHead className="text-right">Physical %</TableHead>
-                      {canEdit && <TableHead />}
+                      <TableHead>Approval</TableHead>
+                      {canSubmit && <TableHead />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -723,20 +853,48 @@ export default function ContractDetail() {
                         <TableCell className="text-right tabular-nums">
                           {parseFloat(rec.physical_progress_pct || 0).toFixed(4)}%
                         </TableCell>
-                        {canEdit && (
+                        <TableCell>
+                          {rec.approved_date ? (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700"
+                              title={rec.approved_by_name ? `Approved by ${rec.approved_by_name} on ${rec.approved_date}` : `Approved ${rec.approved_date}`}
+                            >
+                              approved{rec.approved_by_name ? ` · ${rec.approved_by_name}` : ''}
+                            </span>
+                          ) : rec.rejection_reason ? (
+                            <div title={`Sent back by ${rec.rejected_by_name || 'manager'}`}>
+                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">rejected</span>
+                              <div className="text-xs text-red-700 mt-1 max-w-xs">{rec.rejection_reason}</div>
+                            </div>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">pending approval</span>
+                          )}
+                        </TableCell>
+                        {canSubmit && (
                           <TableCell>
                             <div className="flex gap-1">
-                              <Button variant="ghost" size="sm" onClick={() => {
-                                setEditingPhysicalRecord(rec)
-                                setShowPhysicalProgressForm(true)
-                              }}>
-                                <Pencil className="w-4 h-4" />
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={() =>
-                                handleDelete('physical-progress', rec.progress_id, 'progress record')
-                              }>
-                                <Trash2 className="w-4 h-4 text-red-500" />
-                              </Button>
+                              {canApprove && !rec.approved_date && (
+                                <Button variant="outline" size="sm" onClick={() =>
+                                  handleApprove('physical-progress', rec.progress_id, 'progress record')
+                                }>
+                                  Approve
+                                </Button>
+                              )}
+                              {canChangeRecord(rec) && (
+                                <>
+                                  <Button variant="ghost" size="sm" onClick={() => {
+                                    setEditingPhysicalRecord(rec)
+                                    setShowPhysicalProgressForm(true)
+                                  }}>
+                                    <Pencil className="w-4 h-4" />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" onClick={() =>
+                                    handleDelete('physical-progress', rec.progress_id, 'progress record')
+                                  }>
+                                    <Trash2 className="w-4 h-4 text-red-500" />
+                                  </Button>
+                                </>
+                              )}
                             </div>
                           </TableCell>
                         )}
@@ -861,16 +1019,42 @@ export default function ContractDetail() {
           onClose={() => setShowIPCForm(false)}
           onSuccess={(savedIPC) => {
             loadData()
-            setPendingIPCBreakdown(savedIPC)
+            if (savedIPC?.boq_status !== 'complete') setIpcBreakdownPrompt(savedIPC)
           }}
         />
       )}
+      {ipcBreakdownPrompt && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Fill the BOQ breakdown now?</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-slate-600 mb-4">
+                IPC {ipcBreakdownPrompt.ipc_number} is saved. Its BOQ status stays
+                <span className="font-medium"> pending </span>
+                until the per-line quantities are entered — you can also do it later from the chart icon in the IPC table.
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  className="flex-1"
+                  onClick={() => { setPendingIPCBreakdown(ipcBreakdownPrompt); setIpcBreakdownPrompt(null) }}
+                >
+                  Yes — fill now
+                </Button>
+                <Button variant="outline" className="flex-1" onClick={() => setIpcBreakdownPrompt(null)}>
+                  Later
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
       {pendingIPCBreakdown && (
-        <IPCBreakdownForm
-          contractId={id}
+        <IPCBreakdownScreen
           ipc={pendingIPCBreakdown}
           onClose={() => setPendingIPCBreakdown(null)}
-          onSuccess={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
+          onSaved={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
         />
       )}
       {showClaimForm && (
@@ -879,6 +1063,13 @@ export default function ContractDetail() {
           editingClaim={editingClaim}
           onClose={() => setShowClaimForm(false)}
           onSuccess={loadData}
+        />
+      )}
+      {showPhysicalProgressScreen && (
+        <PhysicalProgressScreen
+          contractId={id}
+          onClose={() => setShowPhysicalProgressScreen(false)}
+          onSaved={() => { loadData(); setBoqRefreshKey((k) => k + 1) }}
         />
       )}
       {showPhysicalProgressForm && (

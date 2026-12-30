@@ -12,6 +12,7 @@ import Monitoring from './pages/Monitoring'
 import Alerts from './pages/Alerts'
 import Admin from './pages/Admin'
 import AuditLog from './pages/AuditLog'
+import Approvals from './pages/Approvals'
 
 function ProtectedRoute({ children }) {
   const token = localStorage.getItem('token')
@@ -110,6 +111,16 @@ function App() {
             <ProtectedRoute>
               <Layout>
                 <Alerts />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/approvals"
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <Approvals />
               </Layout>
             </ProtectedRoute>
           }

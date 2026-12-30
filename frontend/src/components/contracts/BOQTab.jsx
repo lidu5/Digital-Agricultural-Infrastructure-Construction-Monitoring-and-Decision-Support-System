@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Plus, Pencil, Trash2, ChevronRight, ChevronDown, X } from 'lucide-react'
+import { Plus, Pencil, Trash2, ChevronRight, ChevronDown, X, Lock } from 'lucide-react'
 import api from '../../api'
 import Button from '../ui/Button'
 import Input, { Select } from '../ui/Input'
@@ -120,35 +120,17 @@ function ItemForm({ contractId, sections, editingItem, onClose, onSuccess }) {
     unit: editingItem?.unit || '',
     quantity: editingItem?.quantity || '',
     unit_rate_etb: editingItem?.unit_rate_etb || '',
-    total_price_etb: editingItem?.total_price_etb || '',
-    weight_pct: editingItem?.weight_pct || '',
   })
   const [saving, setSaving] = useState(false)
-  const [contractAmount, setContractAmount] = useState(null)
 
-  // Get the contract amount (used for the weight calculation)
-  useEffect(() => {
-    api.get(`/contracts/contracts/${contractId}/`)
-      .then((res) => setContractAmount(parseFloat(res.data.contract_amount) || null))
-      .catch(() => {})
-  }, [contractId])
-
-  // Total price = quantity x unit rate ; weight = total price / contract amount x 100
-  useEffect(() => {
-    const qty = parseFloat(form.quantity)
-    const rate = parseFloat(form.unit_rate_etb)
-    if (isNaN(qty) || isNaN(rate)) {
-      setForm((f) => ({ ...f, total_price_etb: '', weight_pct: '' }))
-      return
-    }
-    const total = qty * rate
-    const weight = contractAmount ? (total / contractAmount) * 100 : ''
-    setForm((f) => ({
-      ...f,
-      total_price_etb: total.toFixed(2),
-      weight_pct: weight === '' ? '' : weight.toFixed(4),
-    }))
-  }, [form.quantity, form.unit_rate_etb, contractAmount])
+  // Display only: the server calculates the total (quantity x rate, rounded half-up)
+  // and the weight (share of all BOQ lines) when the item is saved.
+  const qty = parseFloat(form.quantity)
+  const rate = parseFloat(form.unit_rate_etb)
+  const totalPreview = isNaN(qty) || isNaN(rate) ? '' : (qty * rate).toFixed(2)
+  const weightDisplay = editingItem?.weight_pct != null
+    ? `${parseFloat(editingItem.weight_pct).toFixed(4)} %`
+    : ''
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -237,22 +219,18 @@ function ItemForm({ contractId, sections, editingItem, onClose, onSuccess }) {
                 />
               </div>
               <Input
-                label="Total Price (ETB) — auto (Qty × Rate)"
-                type="number"
-                step="0.01"
-                value={form.total_price_etb}
+                label="Total Price (ETB) — calculated (Qty × Rate)"
+                value={totalPreview}
                 readOnly
                 className="bg-slate-50 text-slate-500"
                 placeholder="Calculated automatically"
               />
               <Input
-                label="Weight % — auto (Total Price ÷ Contract Amount × 100)"
-                type="number"
-                step="0.0001"
-                value={form.weight_pct}
+                label="Weight % — calculated by the system (share of all BOQ lines)"
+                value={weightDisplay}
                 readOnly
                 className="bg-slate-50 text-slate-500"
-                placeholder="Calculated automatically"
+                placeholder="Assigned when the item is saved"
               />
               <div className="flex gap-3 pt-2">
                 <Button type="submit" disabled={saving} className="flex-1">
@@ -391,7 +369,10 @@ function ItemRow({ item, depth, canEdit, onEdit, onDelete }) {
 }
 
 // ─── Main BOQTab component ─────────────────────────────────────────────────
-export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
+export default function BOQTab({ contractId, contract, canEdit, canRecordProgress, onAddPhysicalProgress }) {
+  const lockedAt = contract?.boq_locked_at
+  const boqLocked = !!lockedAt
+  const canEditBoq = canEdit && !boqLocked
   const [sections, setSections] = useState([])
   const [allSections, setAllSections] = useState([])
   const [totalWeight, setTotalWeight] = useState(0)
@@ -464,24 +445,32 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
             {!weightOk && ` (${remaining > 0 ? remaining + '% remaining' : Math.abs(remaining) + '% over'})`}
           </span>
         </div>
-        {canEdit && (
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => { setEditingSection(null); setShowSectionForm(true) }}>
-              <Plus className="w-4 h-4 mr-1" />
-              Add Section
-            </Button>
-            <Button size="sm" onClick={() => { setEditingItem(null); setPreselectSection(null); setShowItemForm(true) }}>
-              <Plus className="w-4 h-4 mr-1" />
-              Add Item
-            </Button>
-            {onAddPhysicalProgress && (
-              <Button size="sm" variant="secondary" onClick={onAddPhysicalProgress}>
+        <div className="flex gap-2 items-center">
+          {boqLocked && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              <Lock className="w-3 h-3" />
+              BOQ locked {new Date(lockedAt).toLocaleDateString()}
+            </span>
+          )}
+          {canEditBoq && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => { setEditingSection(null); setShowSectionForm(true) }}>
                 <Plus className="w-4 h-4 mr-1" />
-                Record Progress
+                Add Section
               </Button>
-            )}
-          </div>
-        )}
+              <Button size="sm" onClick={() => { setEditingItem(null); setPreselectSection(null); setShowItemForm(true) }}>
+                <Plus className="w-4 h-4 mr-1" />
+                Add Item
+              </Button>
+            </>
+          )}
+          {(canRecordProgress ?? canEdit) && onAddPhysicalProgress && (
+            <Button size="sm" variant="secondary" onClick={onAddPhysicalProgress}>
+              <Plus className="w-4 h-4 mr-1" />
+              Record Progress
+            </Button>
+          )}
+        </div>
       </div>
 
       {sections.length === 0 ? (
@@ -504,7 +493,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
                   <TableHead className="text-right w-32">Total Price</TableHead>
                   <TableHead className="text-center w-36">Physical %</TableHead>
                   <TableHead className="text-center w-36">Financial %</TableHead>
-                  {canEdit && <TableHead className="w-24" />}
+                  {canEditBoq && <TableHead className="w-24" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -513,7 +502,7 @@ export default function BOQTab({ contractId, canEdit, onAddPhysicalProgress }) {
                     key={section.section_id}
                     section={section}
                     depth={0}
-                    canEdit={canEdit}
+                    canEdit={canEditBoq}
                     onEditSection={(s) => { setEditingSection(s); setShowSectionForm(true) }}
                     onDeleteSection={handleDeleteSection}
                     onEditItem={(i) => { setEditingItem(i); setPreselectSection(null); setShowItemForm(true) }}

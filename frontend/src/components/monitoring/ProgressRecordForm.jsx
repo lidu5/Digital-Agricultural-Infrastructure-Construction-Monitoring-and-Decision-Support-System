@@ -25,7 +25,7 @@ const contractDefaults = (contract, recordDate) => {
 
   return {
     total_contract_quantity: contract.contract_quantity || '',
-    contract_amount_snapshot: contract.revised_contract_amount || contract.contract_amount || '',
+    contract_amount_snapshot: contract.contract_amount || '',
     total_duration_days: totalDays,
     elapsed_duration_days: elapsedDays,
   }
@@ -231,7 +231,12 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
                       <div className="text-xl font-extrabold text-blue-800 mt-1">
                         {Number(selectedContract?.financial_progress_pct || 0).toFixed(2)}%
                       </div>
-                      <div className="text-[11px] text-blue-700/70 mt-1">From certified IPCs</div>
+                      <div className="text-[11px] text-blue-700/70 mt-1">
+                        From approved IPCs ÷ current contract value (original + approved variations)
+                        {Number(selectedContract?.approved_variation_orders_total || 0) > 0 && (
+                          <span className="block">Approved variations: {Number(selectedContract.approved_variation_orders_total).toLocaleString()} ETB</span>
+                        )}
+                      </div>
                     </div>
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                       <div className="text-xs font-medium text-amber-700">Time elapsed</div>
@@ -342,6 +347,7 @@ export default function ProgressRecordForm({ project, onClose, onSuccess, editin
                 {financialPct > 0 && (
                   <div className="mt-2 text-sm text-slate-600">
                     Financial Progress: <strong>{financialPct}%</strong>
+                    <span className="block text-[11px] text-slate-400">certified ÷ contract amount at the time of the record</span>
                   </div>
                 )}
               </div>

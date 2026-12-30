@@ -51,7 +51,7 @@ class ProgressRecordViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -108,7 +108,7 @@ class IssueViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -127,7 +127,7 @@ class DocumentViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -146,7 +146,7 @@ class AlertViewSet(AuditLogMixin, viewsets.ModelViewSet):
         project_id = self.request.query_params.get('project')
         if project_id:
             qs = qs.filter(project_id=project_id)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             return qs.filter(project__region=user.region)
         return qs
 
@@ -165,6 +165,7 @@ class NationalDashboardView(APIView):
 
     STALE_DAYS = 30
     TECH_SUPPORT_RISK_WEIGHT = 20
+    AT_RISK_GAP_THRESHOLD = 10
     NEVER_UPDATED_STALENESS = 9999
 
     def get(self, request):
@@ -172,7 +173,7 @@ class NationalDashboardView(APIView):
         user = request.user
 
         projects = Project.objects.select_related('region', 'program').all()
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             projects = projects.filter(region=user.region)
 
         # Latest progress record per project — for staleness and the
@@ -193,15 +194,29 @@ class NationalDashboardView(APIView):
                 if pr else self.NEVER_UPDATED_STALENESS
             )
             last_update = pr.record_date.isoformat() if pr else None
-            gap = 0.0
-            time_pct = 0.0
-            if pr:
+            measured = p.measured_progress(as_of=today)
+
+            if measured['physical'] is not None:
+                physical = float(measured['physical'])
+            elif pr:
+                physical = float(pr.physical_progress_pct)
+            else:
+                physical = None
+
+            if measured['time'] is not None:
+                time_pct = float(measured['time'])
+            elif pr and pr.total_duration_days:
                 time_pct = float(pr.time_progress_pct)
-                gap = round(max(0.0, time_pct - float(pr.physical_progress_pct)), 2)
-            risk = gap + days_stale + (
+            else:
+                time_pct = None
+
+            gap = (
+                round(max(0.0, time_pct - physical), 2)
+                if physical is not None and time_pct is not None else None
+            )
+            risk = (gap or 0.0) + days_stale + (
                 self.TECH_SUPPORT_RISK_WEIGHT if p.technical_support_required else 0
             )
-            measured = p.measured_progress()
             project_rows.append({
                 'project_id': str(p.project_id),
                 'project_code': p.project_code,
@@ -212,15 +227,12 @@ class NationalDashboardView(APIView):
                 'program_name': p.program.name if p.program else None,
                 'program_code': p.program.code if p.program else None,
                 'status': p.overall_status_flag,
-                'physical_pct': (
-                    float(measured['physical']) if measured['physical'] is not None
-                    else float(pr.physical_progress_pct) if pr else 0.0
-                ),
+                'physical_pct': physical if physical is not None else 0.0,
                 'financial_pct': (
                     float(measured['financial']) if measured['financial'] is not None
                     else float(pr.financial_progress_pct) if pr else 0.0
                 ),
-                'time_pct': time_pct,
+                'time_pct': time_pct if time_pct is not None else 0.0,
                 'gap_pct': gap,
                 'days_stale': days_stale if pr else None,
                 'last_update': last_update,
@@ -233,7 +245,7 @@ class NationalDashboardView(APIView):
 
         # ---- Region comparison cards -------------------------------------
         regions = Region.objects.all().order_by('name')
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             regions = regions.filter(pk=user.region_id)
 
         region_cards = [
@@ -248,7 +260,7 @@ class NationalDashboardView(APIView):
         prev_month_end = month_start - datetime.timedelta(days=1)
         prev_month_start = prev_month_end.replace(day=1)
         cert_qs = ProgressRecord.objects.filter(project__in=projects)
-        if user.role == 'regional_manager':
+        if user.role in ('regional_manager', 'engineer'):
             cert_qs = cert_qs.filter(project__region=user.region)
         certified_current = cert_qs.filter(
             record_date__gte=month_start
@@ -262,8 +274,22 @@ class NationalDashboardView(APIView):
             'previous_period_certified': float(certified_previous),
         }
 
-        # ---- Top 5 at-risk projects --------------------------------------
-        at_risk = sorted(project_rows, key=lambda r: r['risk_score'], reverse=True)[:5]
+        # ---- At-risk projects --------------------------------------------
+        # Not completed, and either behind schedule beyond the threshold or
+        # flagged delayed/critical. Staleness and tech support have their
+        # own filter/tab so they don't crowd out real schedule risk.
+        at_risk = []
+        for row in project_rows:
+            if row['status'] == 'completed':
+                continue
+            reasons = []
+            if row['gap_pct'] is not None and row['gap_pct'] > self.AT_RISK_GAP_THRESHOLD:
+                reasons.append(f"Gap {row['gap_pct']}%")
+            if row['status'] in ('delayed', 'critical'):
+                reasons.append(row['status'].capitalize())
+            if reasons:
+                at_risk.append({**row, 'risk_reasons': reasons})
+        at_risk.sort(key=lambda r: r['gap_pct'] or 0.0, reverse=True)
 
         # ---- Open technical support requests ------------------------------
         tech_issues = (
